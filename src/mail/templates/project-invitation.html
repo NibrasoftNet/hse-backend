@@ -1,0 +1,15 @@
+<p>You have been invited to join <strong>{{ organizationName }}</strong> as <strong>{{ role }}</strong>.</p>
+
+{{#if projectNames.length}}
+<p>You will be assigned to the following projects:</p>
+<ul>
+  {{#each projectNames}}
+  <li>{{ this }}</li>
+  {{/each}}
+</ul>
+{{/if}}
+
+<p>Accept the invitation and set your password:</p>
+<p><a href="{{ acceptUrl }}">{{ acceptUrl }}</a></p>
+
+<p>This invitation expires on {{ expiresAt }}.</p>
