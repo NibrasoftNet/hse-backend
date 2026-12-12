@@ -447,6 +447,12 @@ export class NotificationService {
           title: context.notification.title,
           body: context.notification.body,
         },
+        webpush: {
+          notification: {
+            icon: '/notification-icon.png',
+            image: '/notification-image.png',
+          },
+        },
         data: {
           notificationId: context.notification.id,
           deepLink: context.notification.deepLink ?? '',

@@ -387,7 +387,23 @@ describe('NotificationService', () => {
     await service.dispatch('notification-id');
 
     expect(messaging.sendNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ tokens: ['fcm-device-token'] }),
+      expect.objectContaining({
+        tokens: ['fcm-device-token'],
+        notification: {
+          title: 'Finding HSE-1 is ready to claim',
+          body: 'Respond before the target date.',
+        },
+        webpush: {
+          notification: {
+            icon: '/notification-icon.png',
+            image: '/notification-image.png',
+          },
+        },
+        data: {
+          notificationId: 'notification-id',
+          deepLink: '/findings/finding-id',
+        },
+      }),
     );
   });
 
