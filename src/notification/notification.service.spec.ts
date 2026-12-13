@@ -40,6 +40,7 @@ function createNotificationRepository() {
       }),
     ),
     findOne: vi.fn(),
+    update: vi.fn(async () => ({ affected: 1 })),
   };
 }
 
@@ -80,6 +81,7 @@ function createDispatcher(input: {
     payload: { recipientUserIds: ['user-1'], channels: [] },
     scheduledFor: null,
     dispatchedAt: null,
+    cancelledAt: null,
     createdBy: null,
     ...input.notification,
   } as NotificationEntity;
@@ -294,6 +296,70 @@ describe('NotificationService', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it('cancels future finding reminders without deleting their records', async () => {
+    const { service, notifications } = createService();
+
+    await service.cancelScheduledFindingNotifications('finding-id');
+
+    expect(notifications.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        findingId: 'finding-id',
+        cancelledAt: expect.anything(),
+      }),
+      { cancelledAt: expect.any(Date) },
+    );
+  });
+
+  it('hides future and canceled reminders from inbox and unread counts', async () => {
+    const inboxFilters: Record<string, unknown>[][] = [];
+    const findAndCount = vi.fn(
+      async (options: { where: Record<string, unknown>[] }) => {
+        inboxFilters.push(options.where);
+        return [[], 0] as const;
+      },
+    );
+    const count = vi.fn(async () => 0);
+    const { service } = createService({
+      recipients: {
+        findAndCount: findAndCount as never,
+        count: count as never,
+      },
+    });
+
+    await service.listForUser('user-1');
+
+    const where = inboxFilters[0] ?? [];
+    expect(where).toHaveLength(2);
+    for (const condition of where) {
+      expect(condition).toMatchObject({
+        userId: 'user-1',
+        notification: {
+          cancelledAt: expect.anything(),
+          scheduledFor: expect.anything(),
+        },
+      });
+    }
+    expect(count).toHaveBeenCalled();
+  });
+
+  it('marks only visible notifications as read when clearing the inbox', async () => {
+    const builder = queryBuilder();
+    const { service } = createService({
+      recipients: { createQueryBuilder: vi.fn(() => builder) as never },
+    });
+
+    await service.markAllRead('user-1');
+
+    expect(builder.where).toHaveBeenCalledWith(
+      expect.stringContaining('notification.scheduled_for <= :now'),
+      expect.objectContaining({ userId: 'user-1', now: expect.any(Date) }),
+    );
+    expect(builder.where).toHaveBeenCalledWith(
+      expect.stringContaining('notification.cancelled_at IS NULL'),
+      expect.any(Object),
+    );
+  });
+
   it('returns the existing event for a repeated dedupe key', async () => {
     const notifications = createNotificationRepository();
     notifications.findOne.mockResolvedValue({
@@ -331,6 +397,22 @@ describe('NotificationService', () => {
     expect(dispatch.notificationRepository.save).toHaveBeenCalledWith(
       expect.objectContaining({ dispatchedAt: expect.any(Date) }),
     );
+  });
+
+  it('skips a reminder that was canceled before its worker job ran', async () => {
+    const dispatch = createDispatcher({
+      notification: {
+        cancelledAt: new Date(),
+        payload: { recipientUserIds: ['user-1'], channels: [] },
+      },
+    });
+    const { service } = createService({ dataSource: dispatch.dataSource });
+
+    await expect(service.dispatch('notification-id')).resolves.toEqual({
+      skipped: true,
+      retryable: false,
+    });
+    expect(dispatch.recipientRepository.find).not.toHaveBeenCalled();
   });
 
   it('marks a delivery skipped when no push token exists', async () => {
@@ -464,9 +546,13 @@ describe('NotificationService', () => {
         );
       }),
     };
-    const { service, deviceTokens } = createService({
+    const updateToken = vi.fn(
+      async (_criteria: unknown, _partialEntity: unknown) => ({ affected: 0 }),
+    );
+    const { service } = createService({
       dataSource: dispatch.dataSource,
       messaging,
+      deviceTokens: { update: updateToken as never },
     });
 
     await expect(service.dispatch('notification-id')).resolves.toEqual({
@@ -477,11 +563,14 @@ describe('NotificationService', () => {
     const delivery = dispatch.deliveries.get('recipient-0:PUSH');
     expect(delivery?.status).toBe(NotificationDeliveryStatus.SKIPPED);
     expect(delivery?.lastError).toContain('no longer registered');
-    expect(deviceTokens.update).toHaveBeenCalledWith(
+    expect(updateToken).toHaveBeenCalledWith(
       { token: expect.anything() },
       { active: false },
     );
-    const tokens = deviceTokens.update.mock.calls[0][0].token;
+    const updateCriteria = updateToken.mock.calls.at(0)?.[0] as {
+      token: { _value: string[] };
+    };
+    const tokens = updateCriteria.token;
     expect(tokens._value).toEqual(['stale-token']);
   });
 
@@ -550,21 +639,26 @@ describe('NotificationService', () => {
   });
 
   it('marks only the signed-in user notification as read', async () => {
-    const { service, recipients } = createService({
+    const recipient = Object.assign(new NotificationRecipientEntity(), {
+      id: 'recipient-1',
+      notificationId: 'notification-id',
+      userId: 'user-1',
+      isRead: false,
+      readAt: null,
+    });
+    const saveRecipient = vi.fn(
+      async (value: NotificationRecipientEntity) => value,
+    );
+    const { service } = createService({
       recipients: {
-        findOne: vi.fn(async () => ({
-          id: 'recipient-1',
-          userId: 'user-1',
-          isRead: false,
-          readAt: null,
-        })),
-        save: vi.fn(async (value: unknown) => value),
+        findOne: vi.fn(async () => recipient) as never,
+        save: saveRecipient as never,
       },
     });
 
     await service.markRead('user-1', 'recipient-1');
 
-    expect(recipients.save).toHaveBeenCalledWith(
+    expect(saveRecipient).toHaveBeenCalledWith(
       expect.objectContaining({
         isRead: true,
         readAt: expect.any(Date),

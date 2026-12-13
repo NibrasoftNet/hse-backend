@@ -1,4 +1,8 @@
-import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, type Repository } from 'typeorm';
 import { WorkerService } from 'nestjs-graphile-worker';
@@ -31,7 +35,7 @@ export class NotificationRecoveryService implements OnApplicationBootstrap {
     }
 
     const pending = await this.notifications.find({
-      where: { dispatchedAt: IsNull() },
+      where: { dispatchedAt: IsNull(), cancelledAt: IsNull() },
       order: { createdAt: 'ASC' },
       take: 500,
     });
@@ -44,10 +48,13 @@ export class NotificationRecoveryService implements OnApplicationBootstrap {
         ) {
           await this.workerService.addJob(
             NOTIFICATION_DISPATCH_TASK,
-            { notificationId: notification.id } satisfies NotificationJobPayload,
+            {
+              notificationId: notification.id,
+            } satisfies NotificationJobPayload,
             {
               runAt: notification.scheduledFor,
-              jobKey: notification.dedupeKey ?? `notification:${notification.id}`,
+              jobKey:
+                notification.dedupeKey ?? `notification:${notification.id}`,
               jobKeyMode: 'replace',
               maxAttempts: 5,
             },

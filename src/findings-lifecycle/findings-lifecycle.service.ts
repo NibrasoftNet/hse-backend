@@ -149,6 +149,7 @@ export class FindingsLifecycleService {
       extraRecipientUserIds: finding.superApproverId
         ? [finding.superApproverId]
         : [],
+      excludeUserIds: [access.userId],
     });
 
     return this.lifecycleRepo.findOne({

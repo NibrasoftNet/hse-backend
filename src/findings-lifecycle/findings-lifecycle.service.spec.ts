@@ -160,8 +160,12 @@ describe('FindingsLifecycleService', () => {
       contractorAccess,
     );
 
-    expect(
-      findingNotifications.notifyPendingVerification,
-    ).toHaveBeenCalledTimes(1);
+    expect(findingNotifications.notifyPendingVerification).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'finding-uuid' }),
+      expect.objectContaining({
+        extraRecipientUserIds: ['user-2'],
+        excludeUserIds: [contractorAccess.userId],
+      }),
+    );
   });
 });

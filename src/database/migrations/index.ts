@@ -19,6 +19,7 @@ import { Rev01AreaCoordinatesAndRoots1796485000000 } from './1796485000000-rev01
 import { RestoreQatarenergyAreaHierarchy1796486000000 } from './1796486000000-restore-qatarenergy-area-hierarchy.js';
 import { AreaProject1796487000000 } from './1796487000000-area-project.js';
 import { OrganizationActive1796488000000 } from './1796488000000-organization-active.js';
+import { NotificationCancellation1796489000000 } from './1796489000000-notification-cancellation.js';
 
 export const DatabaseMigrations = [
   Baseline1796431995927,
@@ -42,4 +43,5 @@ export const DatabaseMigrations = [
   RestoreQatarenergyAreaHierarchy1796486000000,
   AreaProject1796487000000,
   OrganizationActive1796488000000,
+  NotificationCancellation1796489000000,
 ] as const;

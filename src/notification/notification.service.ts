@@ -6,7 +6,16 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity.js';
-import { DataSource, In, type EntityManager, type Repository } from 'typeorm';
+import {
+  DataSource,
+  In,
+  IsNull,
+  LessThanOrEqual,
+  Not,
+  type EntityManager,
+  type FindOptionsWhere,
+  type Repository,
+} from 'typeorm';
 import { WorkerService } from 'nestjs-graphile-worker';
 import { User } from '../auth/entities/user.entity.js';
 import { MailService } from '../mail/mail.service.js';
@@ -152,6 +161,18 @@ export class NotificationService {
     return saved;
   }
 
+  async cancelScheduledFindingNotifications(findingId: string): Promise<void> {
+    await this.notifications.update(
+      {
+        findingId,
+        scheduledFor: Not(IsNull()),
+        dispatchedAt: IsNull(),
+        cancelledAt: IsNull(),
+      },
+      { cancelledAt: new Date() },
+    );
+  }
+
   /**
    * Fans an event out to one inbox row per recipient and one delivery row per
    * recipient/channel. Safe to call again after a worker retry: delivered
@@ -169,6 +190,9 @@ export class NotificationService {
         throw new NotFoundException('Notification not found.');
       }
       if (notification.dispatchedAt) {
+        return { skipped: true, retryable: false };
+      }
+      if (notification.cancelledAt) {
         return { skipped: true, retryable: false };
       }
 
@@ -225,21 +249,23 @@ export class NotificationService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const [data, total] = await this.recipients.findAndCount({
-      where: { userId },
+      where: this.visibleRecipientWhere(userId),
       relations: { notification: true },
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
     });
     const unread = await this.recipients.count({
-      where: { userId, isRead: false },
+      where: this.visibleRecipientWhere(userId, false),
     });
 
     return { data, total, page, limit, unread };
   }
 
   async unreadCount(userId: string): Promise<number> {
-    return this.recipients.count({ where: { userId, isRead: false } });
+    return this.recipients.count({
+      where: this.visibleRecipientWhere(userId, false),
+    });
   }
 
   async markRead(
@@ -247,7 +273,10 @@ export class NotificationService {
     recipientId: string,
   ): Promise<NotificationRecipientEntity> {
     const recipient = await this.recipients.findOne({
-      where: { id: recipientId, userId },
+      where: this.visibleRecipientWhere(userId).map((where) => ({
+        ...where,
+        id: recipientId,
+      })),
     });
     if (!recipient) {
       throw new NotFoundException('Notification not found.');
@@ -265,7 +294,10 @@ export class NotificationService {
       .createQueryBuilder()
       .update()
       .set({ isRead: true, readAt: new Date() })
-      .where('user_id = :userId AND is_read = false', { userId })
+      .where(
+        'user_id = :userId AND is_read = false AND EXISTS (SELECT 1 FROM notification WHERE notification.id = notification_recipient.notification_id AND notification.cancelled_at IS NULL AND (notification.scheduled_for IS NULL OR notification.scheduled_for <= :now))',
+        { userId, now: new Date() },
+      )
       .execute();
     return { updated: result.affected ?? 0 };
   }
@@ -337,6 +369,31 @@ export class NotificationService {
       where: { notificationId: notification.id },
       order: { createdAt: 'ASC' },
     });
+  }
+
+  private visibleRecipientWhere(
+    userId: string,
+    isRead?: boolean,
+  ): FindOptionsWhere<NotificationRecipientEntity>[] {
+    const now = new Date();
+    const recipientFilter: FindOptionsWhere<NotificationRecipientEntity> = {
+      userId,
+      ...(isRead === undefined ? {} : { isRead }),
+    };
+
+    return [
+      {
+        ...recipientFilter,
+        notification: { cancelledAt: IsNull(), scheduledFor: IsNull() },
+      },
+      {
+        ...recipientFilter,
+        notification: {
+          cancelledAt: IsNull(),
+          scheduledFor: LessThanOrEqual(now),
+        },
+      },
+    ];
   }
 
   private async dispatchRecipient(
