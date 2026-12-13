@@ -916,6 +916,58 @@ describe('FindingsService', () => {
       ).toHaveBeenCalledTimes(1);
     });
 
+    it('does not let the original Issuer approve their internal finding', async () => {
+      const { service, txManager, findingNotifications } = createService();
+      txManager.findOne.mockResolvedValue({
+        id: 'finding-uuid',
+        classification: FindingClassification.INTERNAL,
+        status: FindingStatus.SUBMITTED,
+        observerId: clientAccess.userId,
+      });
+
+      await expect(
+        service.approve(
+          'finding-uuid',
+          { approverSignature: 'Issuer signature' },
+          clientAccess,
+        ),
+      ).rejects.toThrow('You cannot approve your own finding.');
+
+      expect(
+        findingNotifications.notifyAssignedToContractor,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('does not let the original Issuer submit a response to their internal finding', async () => {
+      const { service, findingsRepo, lifecycleRepo } = createService();
+      findingsRepo.findOne.mockResolvedValue({
+        id: 'finding-uuid',
+        classification: FindingClassification.INTERNAL,
+        status: FindingStatus.AWAITING_RESPONSE,
+        observerId: clientAccess.userId,
+        contractorId: null,
+        investigationRequired: false,
+      });
+
+      await expect(
+        service.submitResponse(
+          'finding-uuid',
+          {
+            correctiveAction: 'Corrective action',
+            preventiveAction: 'Preventive action',
+            completionTime: new Date().toISOString(),
+            supervisorSignature: 'Issuer signature',
+          },
+          clientAccess,
+        ),
+      ).rejects.toThrow(
+        'The finding Issuer cannot submit a response to their own internal finding.',
+      );
+
+      expect(findingsRepo.save).not.toHaveBeenCalled();
+      expect(lifecycleRepo.save).not.toHaveBeenCalled();
+    });
+
     it('tells the contractor that the response has to be revised', async () => {
       const { service, txManager, findingNotifications } = createService();
       txManager.findOne.mockResolvedValue({

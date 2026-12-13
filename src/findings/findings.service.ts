@@ -13,7 +13,11 @@ import { paginate, type PaginateQuery } from 'nestjs-paginate';
 import { InjectMapper } from '@automapper/nestjs';
 import type { Mapper } from '@automapper/core';
 import { FindingEntity } from './entities/finding.entity.js';
-import { FindingAssignmentMode, FindingStatus } from './findings.enum.js';
+import {
+  FindingAssignmentMode,
+  FindingClassification,
+  FindingStatus,
+} from './findings.enum.js';
 import { FindingCommentEntity } from './entities/finding-comment.entity.js';
 import { FindingLifecycleEntity } from '../findings-lifecycle/entities/finding-lifecycle.entity.js';
 import {
@@ -1436,6 +1440,15 @@ export class FindingsService {
     });
     if (!finding) throw new NotFoundException('Finding not found.');
     this.assertNotTerminal(finding.status);
+
+    if (
+      finding.classification === FindingClassification.INTERNAL &&
+      finding.observerId === access.userId
+    ) {
+      throw new ForbiddenException(
+        'The finding Issuer cannot submit a response to their own internal finding.',
+      );
+    }
 
     if (
       access.contractorOrganizationId &&

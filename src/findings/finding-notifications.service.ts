@@ -7,7 +7,7 @@ import { NotificationEventType } from '../notification/notification.enum.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { ProjectMemberEntity } from '../projects/entities/project-member.entity.js';
 import type { FindingEntity } from './entities/finding.entity.js';
-import { FindingStatus } from './findings.enum.js';
+import { FindingClassification, FindingStatus } from './findings.enum.js';
 
 const HOUR_IN_MS = 60 * 60 * 1000;
 const DAY_IN_MS = 24 * HOUR_IN_MS;
@@ -24,7 +24,7 @@ export type FindingNotificationData = {
 };
 
 /**
- * Publishes the notification hooks of the external finding lifecycle.
+ * Publishes notification hooks for external and internal finding lifecycles.
  *
  * Recipients are resolved from project membership and organization roles. Any
  * scheduled reminder is canceled when the finding advances to another action.
@@ -51,10 +51,14 @@ export class FindingNotificationsService {
   ): Promise<void> {
     await this.cancelScheduledReminders(finding.id);
     const approverUserIds = await this.approverUserIds(finding);
+    const recipientUserIds = await this.recipientsForFinding(
+      finding,
+      approverUserIds,
+    );
     await this.emit(
       NotificationEventType.FINDING_PENDING_APPROVAL,
       finding,
-      approverUserIds,
+      recipientUserIds,
       data,
     );
     await this.scheduleApprovalReminders(finding, approverUserIds, data);
@@ -66,6 +70,16 @@ export class FindingNotificationsService {
     data: FindingNotificationData = {},
   ): Promise<void> {
     await this.cancelScheduledReminders(finding.id);
+    if (this.isInternal(finding)) {
+      await this.emit(
+        NotificationEventType.FINDING_APPROVED,
+        finding,
+        await this.internalParticipantUserIds(finding),
+        data,
+      );
+      return;
+    }
+
     const [approverUserIds, contractorUserIds] = await Promise.all([
       this.approverUserIds(finding),
       this.contractorUserIds(finding),
@@ -88,7 +102,10 @@ export class FindingNotificationsService {
     await this.emit(
       NotificationEventType.FINDING_PENDING_VERIFICATION,
       finding,
-      [finding.observerId, ...(await this.contractorUserIds(finding))],
+      await this.recipientsForFinding(finding, [
+        finding.observerId,
+        ...(await this.contractorUserIds(finding)),
+      ]),
       data,
     );
   }
@@ -99,6 +116,16 @@ export class FindingNotificationsService {
     data: FindingNotificationData = {},
   ): Promise<void> {
     await this.cancelScheduledReminders(finding.id);
+    if (this.isInternal(finding)) {
+      await this.emit(
+        NotificationEventType.FINDING_RETURNED,
+        finding,
+        await this.internalParticipantUserIds(finding),
+        data,
+      );
+      return;
+    }
+
     const contractorUserIds = await this.contractorUserIds(finding);
     await this.emit(
       NotificationEventType.FINDING_RETURNED,
@@ -118,7 +145,10 @@ export class FindingNotificationsService {
     await this.emit(
       NotificationEventType.FINDING_RETURNED_TO_ISSUER,
       finding,
-      [finding.observerId, ...(await this.approverUserIds(finding))],
+      await this.recipientsForFinding(finding, [
+        finding.observerId,
+        ...(await this.approverUserIds(finding)),
+      ]),
       data,
     );
   }
@@ -132,7 +162,10 @@ export class FindingNotificationsService {
     await this.emit(
       NotificationEventType.FINDING_REJECTED,
       finding,
-      [finding.observerId, ...(await this.approverUserIds(finding))],
+      await this.recipientsForFinding(finding, [
+        finding.observerId,
+        ...(await this.approverUserIds(finding)),
+      ]),
       data,
     );
   }
@@ -146,7 +179,10 @@ export class FindingNotificationsService {
     await this.emit(
       NotificationEventType.FINDING_WITHDRAWN,
       finding,
-      await this.allStakeholderUserIds(finding),
+      await this.recipientsForFinding(
+        finding,
+        await this.allStakeholderUserIds(finding),
+      ),
       data,
     );
   }
@@ -160,7 +196,10 @@ export class FindingNotificationsService {
     await this.emit(
       NotificationEventType.FINDING_CLOSED,
       finding,
-      await this.allStakeholderUserIds(finding),
+      await this.recipientsForFinding(
+        finding,
+        await this.allStakeholderUserIds(finding),
+      ),
       data,
     );
   }
@@ -174,7 +213,7 @@ export class FindingNotificationsService {
     await this.emit(
       NotificationEventType.FINDING_EXTENSION_REQUESTED,
       finding,
-      [finding.observerId],
+      await this.recipientsForFinding(finding, [finding.observerId]),
       data,
     );
   }
@@ -185,6 +224,16 @@ export class FindingNotificationsService {
     data: FindingNotificationData = {},
   ): Promise<void> {
     await this.cancelScheduledReminders(finding.id);
+    if (this.isInternal(finding)) {
+      await this.emit(
+        NotificationEventType.FINDING_EXTENSION_DECIDED,
+        finding,
+        await this.internalParticipantUserIds(finding),
+        data,
+      );
+      return;
+    }
+
     const contractorUserIds = await this.contractorUserIds(finding);
     await this.emit(
       NotificationEventType.FINDING_EXTENSION_DECIDED,
@@ -215,11 +264,44 @@ export class FindingNotificationsService {
         return (
           projectUserIds.has(membership.userId) &&
           (roles.includes('APPROVER') ||
-            roles.includes('SUPERADMIN') ||
-            roles.includes('owner'))
+            (!this.isInternal(finding) &&
+              (roles.includes('SUPERADMIN') || roles.includes('owner'))))
         );
       })
       .map((membership) => membership.userId);
+  }
+
+  /** Project members with an Issuer or Approver role for internal findings. */
+  private async internalParticipantUserIds(
+    finding: FindingEntity,
+  ): Promise<string[]> {
+    const [memberships, projectUserIds] = await Promise.all([
+      this.members.find({ where: { organizationId: finding.organizationId } }),
+      this.projectUserIds(finding.projectId),
+    ]);
+
+    return memberships
+      .filter((membership) => {
+        const roles = parseRoleList(membership.role);
+        return (
+          projectUserIds.has(membership.userId) &&
+          (roles.includes('INITIATOR') || roles.includes('APPROVER'))
+        );
+      })
+      .map((membership) => membership.userId);
+  }
+
+  private async recipientsForFinding(
+    finding: FindingEntity,
+    externalRecipientUserIds: string[],
+  ): Promise<string[]> {
+    return this.isInternal(finding)
+      ? this.internalParticipantUserIds(finding)
+      : externalRecipientUserIds;
+  }
+
+  private isInternal(finding: FindingEntity): boolean {
+    return finding.classification === FindingClassification.INTERNAL;
   }
 
   /** The members of the assigned contractor organization. */
@@ -293,7 +375,12 @@ export class FindingNotificationsService {
       {
         type: NotificationEventType.FINDING_APPROVAL_ESCALATION_48H,
         delay: 2 * DAY_IN_MS,
-        recipients: finding.superApproverId ? [finding.superApproverId] : [],
+        recipients:
+          finding.superApproverId &&
+          (!this.isInternal(finding) ||
+            approverUserIds.includes(finding.superApproverId))
+            ? [finding.superApproverId]
+            : [],
       },
     ];
 
@@ -305,7 +392,11 @@ export class FindingNotificationsService {
     contractorUserIds: string[],
     data: FindingNotificationData,
   ): Promise<void> {
-    if (contractorUserIds.length === 0 || !finding.targetDateTime) {
+    if (
+      this.isInternal(finding) ||
+      contractorUserIds.length === 0 ||
+      !finding.targetDateTime
+    ) {
       return;
     }
 
@@ -380,8 +471,11 @@ export class FindingNotificationsService {
     data: FindingNotificationData,
     options: { dedupeKey?: string; scheduledFor?: Date } = {},
   ): Promise<void> {
+    const additionalRecipientUserIds = this.isInternal(finding)
+      ? []
+      : (data.extraRecipientUserIds ?? []);
     const recipientUserIds = [
-      ...new Set([...group, ...(data.extraRecipientUserIds ?? [])]),
+      ...new Set([...group, ...additionalRecipientUserIds]),
     ].filter(
       (userId): userId is string =>
         Boolean(userId) && !(data.excludeUserIds ?? []).includes(userId),
@@ -402,6 +496,7 @@ export class FindingNotificationsService {
         templateData: {
           findingNumber: finding.recordNumber,
           findingId: finding.id,
+          internalFinding: this.isInternal(finding),
           description: finding.description,
           targetDateTime: finding.targetDateTime
             ? new Date(finding.targetDateTime).toISOString()

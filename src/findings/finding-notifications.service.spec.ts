@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NotificationEventType } from '../notification/notification.enum.js';
 import { FindingNotificationsService } from './finding-notifications.service.js';
 import type { FindingEntity } from './entities/finding.entity.js';
+import { FindingClassification, FindingStatus } from './findings.enum.js';
 
 function createService() {
   const memberships = [
+    { organizationId: 'client-1', userId: 'issuer-1', role: 'INITIATOR' },
     { organizationId: 'client-1', userId: 'approver-1', role: 'APPROVER' },
     { organizationId: 'client-1', userId: 'approver-2', role: 'APPROVER' },
     { organizationId: 'client-1', userId: 'not-on-project', role: 'APPROVER' },
@@ -57,6 +59,7 @@ function finding(overrides: Partial<FindingEntity> = {}) {
     superApproverId: 'super-approver-1',
     recordNumber: 'HSE-FR-00001',
     description: 'Unsafe condition',
+    classification: FindingClassification.EXTERNAL,
     targetDateTime: new Date('2026-01-10T00:00:00.000Z'),
     submittedAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -108,6 +111,76 @@ describe('FindingNotificationsService', () => {
         type: NotificationEventType.FINDING_APPROVAL_ESCALATION_48H,
         recipientUserIds: ['super-approver-1'],
         scheduledFor: new Date('2026-01-03T00:00:00.000Z'),
+      }),
+    );
+  });
+
+  it('limits every internal finding notification to project Issuers and Approvers', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    const { service, notifications } = createService();
+    const internalFinding = finding({
+      classification: FindingClassification.INTERNAL,
+      status: FindingStatus.AWAITING_RESPONSE,
+    });
+
+    await service.notifyPendingApproval(internalFinding);
+    await service.notifyAssignedToContractor(internalFinding);
+    await service.notifyPendingVerification(internalFinding, {
+      extraRecipientUserIds: ['contractor-1', 'not-on-project-contractor'],
+    });
+    await service.notifyReturned(internalFinding);
+    await service.notifyInitiator(internalFinding);
+    await service.notifyRejected(internalFinding);
+    await service.notifyWithdrawn(internalFinding);
+    await service.notifyClosed(internalFinding);
+    await service.notifyExtensionRequested(internalFinding);
+    await service.notifyExtensionDecided(internalFinding, {
+      extraRecipientUserIds: ['contractor-2'],
+    });
+
+    const allowedRecipients = new Set(['issuer-1', 'approver-1', 'approver-2']);
+    const notificationsCreated = notifications.create.mock.calls.map(
+      ([input]) => input,
+    );
+
+    expect(notificationsCreated.length).toBeGreaterThan(0);
+    for (const notification of notificationsCreated) {
+      expect(
+        notification.recipientUserIds.every((userId) =>
+          allowedRecipients.has(userId),
+        ),
+      ).toBe(true);
+    }
+
+    for (const type of [
+      NotificationEventType.FINDING_PENDING_APPROVAL,
+      NotificationEventType.FINDING_APPROVED,
+      NotificationEventType.FINDING_PENDING_VERIFICATION,
+      NotificationEventType.FINDING_RETURNED,
+      NotificationEventType.FINDING_RETURNED_TO_ISSUER,
+      NotificationEventType.FINDING_REJECTED,
+      NotificationEventType.FINDING_WITHDRAWN,
+      NotificationEventType.FINDING_CLOSED,
+      NotificationEventType.FINDING_EXTENSION_REQUESTED,
+      NotificationEventType.FINDING_EXTENSION_DECIDED,
+    ]) {
+      expect(notifications.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type,
+          recipientUserIds: ['issuer-1', 'approver-1', 'approver-2'],
+        }),
+      );
+    }
+
+    expect(notifications.create).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: NotificationEventType.FINDING_CONTRACTOR_REMINDER_48H,
+      }),
+    );
+    expect(notifications.create).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: NotificationEventType.FINDING_CONTRACTOR_OVERDUE,
       }),
     );
   });

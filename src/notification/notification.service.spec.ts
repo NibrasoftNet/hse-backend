@@ -1,7 +1,9 @@
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
+import { Member } from '../auth/entities/member.entity.js';
 import { User } from '../auth/entities/user.entity.js';
+import { OrganizationType } from '../auth/organization/organization.constants.js';
 import { DeviceTokenEntity } from './entities/device-token.entity.js';
 import { NotificationDeliveryEntity } from './entities/notification-delivery.entity.js';
 import { NotificationRecipientEntity } from './entities/notification-recipient.entity.js';
@@ -46,6 +48,7 @@ function createNotificationRepository() {
 
 function createDispatcher(input: {
   users?: User[];
+  members?: Member[];
   deviceTokens?: DeviceTokenEntity[];
   mailSend?: ReturnType<typeof vi.fn>;
   pushSend?: ReturnType<typeof vi.fn>;
@@ -123,6 +126,9 @@ function createDispatcher(input: {
   const userRepository = {
     find: vi.fn(async () => input.users ?? []),
   };
+  const memberRepository = {
+    find: vi.fn(async () => input.members ?? []),
+  };
   const deviceTokenRepository = {
     find: vi.fn(async () => input.deviceTokens ?? []),
   };
@@ -133,6 +139,7 @@ function createDispatcher(input: {
       if (entity === NotificationRecipientEntity) return recipientRepository;
       if (entity === NotificationDeliveryEntity) return deliveryRepository;
       if (entity === User) return userRepository;
+      if (entity === Member) return memberRepository;
       if (entity === DeviceTokenEntity) return deviceTokenRepository;
       throw new Error('Unexpected repository');
     }),
@@ -151,6 +158,7 @@ function createDispatcher(input: {
     notificationRepository,
     recipientRepository,
     deliveryRepository,
+    memberRepository,
   };
 }
 
@@ -164,6 +172,7 @@ function createService(
     recipients?: Partial<Repository<NotificationRecipientEntity>>;
     deviceTokens?: Partial<Repository<DeviceTokenEntity>>;
     users?: Partial<Repository<User>>;
+    config?: { get: (key: string) => string | undefined };
   } = {},
 ) {
   const notifications = options.notifications ?? createNotificationRepository();
@@ -194,6 +203,15 @@ function createService(
   const messaging = options.messaging ?? {
     sendNotification: vi.fn(async () => undefined),
   };
+  const config =
+    options.config ??
+    ({
+      get: (key: string) =>
+        ({
+          'app.clientFrontendUrl': 'https://client.example',
+          'app.contractorFrontendUrl': 'https://contractor.example',
+        })[key],
+    } satisfies { get: (key: string) => string | undefined });
 
   const service = new NotificationService(
     notifications as unknown as Repository<NotificationEntity>,
@@ -205,6 +223,7 @@ function createService(
     worker as never,
     mail as never,
     messaging as never,
+    config as never,
   );
 
   return {
@@ -622,6 +641,59 @@ describe('NotificationService', () => {
     expect(delivery?.attempts).toBe(3);
   });
 
+  it('uses the recipient app and tenant in finding email links', async () => {
+    const dispatch = createDispatcher({
+      users: [
+        { id: 'client-user', email: 'issuer@example.com' } as User,
+        { id: 'contractor-user', email: 'contractor@example.com' } as User,
+      ],
+      members: [
+        {
+          userId: 'client-user',
+          organizationId: 'client-org',
+          organization: { type: OrganizationType.CLIENT },
+        } as Member,
+        {
+          userId: 'contractor-user',
+          organizationId: 'contractor-org',
+          organization: { type: OrganizationType.CONTRACTOR },
+        } as Member,
+      ],
+      notification: {
+        organizationId: 'client-org',
+        findingId: 'finding-id',
+        deepLink: '/findings/finding-id',
+        payload: {
+          recipientUserIds: ['client-user', 'contractor-user'],
+          channels: [NotificationChannel.EMAIL],
+        },
+      },
+    });
+    const mail = { sendNotification: vi.fn(async () => undefined) };
+    const { service } = createService({
+      dataSource: dispatch.dataSource,
+      mail,
+    });
+
+    await service.dispatch('notification-id');
+
+    expect(mail.sendNotification).toHaveBeenNthCalledWith(
+      1,
+      'issuer@example.com',
+      expect.objectContaining({
+        deepLink: 'https://client.example/client-org/findings/finding-id',
+      }),
+    );
+    expect(mail.sendNotification).toHaveBeenNthCalledWith(
+      2,
+      'contractor@example.com',
+      expect.objectContaining({
+        deepLink:
+          'https://contractor.example/contractor-org/findings/finding-id',
+      }),
+    );
+  });
+
   it('does not dispatch the same event twice', async () => {
     const dispatch = createDispatcher({
       notification: {
@@ -683,5 +755,21 @@ describe('NotificationService', () => {
       expect(content.title.length).toBeGreaterThan(0);
       expect(content.body.length).toBeGreaterThan(0);
     }
+  });
+
+  it('uses internal workflow wording for internal approval and verification alerts', () => {
+    expect(
+      NOTIFICATION_TEMPLATES[NotificationEventType.FINDING_APPROVED]({
+        internalFinding: true,
+      }).body,
+    ).toBe('The finding is approved and ready for internal action.');
+    expect(
+      NOTIFICATION_TEMPLATES[
+        NotificationEventType.FINDING_PENDING_VERIFICATION
+      ]({ internalFinding: true }).body,
+    ).toBe('An internal response is waiting for verification.');
+    expect(
+      NOTIFICATION_TEMPLATES[NotificationEventType.FINDING_APPROVED]({}).body,
+    ).toBe('The finding is approved and now requires a contractor response.');
   });
 });

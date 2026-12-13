@@ -10,6 +10,7 @@ export interface NotificationTemplateData {
   actorName?: string;
   projectName?: string;
   claimStatus?: string;
+  internalFinding?: boolean;
   deepLink?: string;
 }
 
@@ -107,7 +108,9 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationEventType, Template> = {
   }),
   [NotificationEventType.FINDING_APPROVED]: (data) => ({
     title: `${findingReference(data)} was approved`,
-    body: 'The finding is approved and now requires a contractor response.',
+    body: data.internalFinding
+      ? 'The finding is approved and ready for internal action.'
+      : 'The finding is approved and now requires a contractor response.',
     deepLink: findingLink(data),
   }),
   [NotificationEventType.FINDING_RETURNED]: (data) => ({
@@ -146,7 +149,9 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationEventType, Template> = {
   }),
   [NotificationEventType.FINDING_PENDING_VERIFICATION]: (data) => ({
     title: `${findingReference(data)} is pending verification`,
-    body: 'A contractor response is waiting for verification.',
+    body: data.internalFinding
+      ? 'An internal response is waiting for verification.'
+      : 'A contractor response is waiting for verification.',
     deepLink: findingLink(data),
   }),
   [NotificationEventType.FINDING_CONTRACTOR_REMINDER_48H]: (data) => ({

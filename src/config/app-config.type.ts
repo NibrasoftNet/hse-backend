@@ -3,6 +3,8 @@ export type AppConfig = {
   name: string;
   workingDirectory: string;
   frontendDomain?: string;
+  clientFrontendUrl: string;
+  contractorFrontendUrl: string;
   backendDomain: string;
   port: number;
   host: string;

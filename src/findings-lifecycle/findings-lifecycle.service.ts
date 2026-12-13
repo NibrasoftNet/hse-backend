@@ -7,7 +7,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { FindingEntity } from '../findings/entities/finding.entity.js';
-import { FindingStatus } from '../findings/findings.enum.js';
+import {
+  FindingClassification,
+  FindingStatus,
+} from '../findings/findings.enum.js';
 import { FindingLifecycleEntity } from './entities/finding-lifecycle.entity.js';
 import { FindingLifecycleAttachmentEntity } from './entities/finding-lifecycle-attachment.entity.js';
 import { CreateCycleResponseDto } from './dto/create-cycle-response.dto.js';
@@ -50,6 +53,15 @@ export class FindingsLifecycleService {
 
     if (!finding) {
       throw new NotFoundException('Finding not found.');
+    }
+
+    if (
+      finding.classification === FindingClassification.INTERNAL &&
+      finding.observerId === access.userId
+    ) {
+      throw new ForbiddenException(
+        'The finding Issuer cannot submit a response to their own internal finding.',
+      );
     }
 
     if (TERMINAL_STATUSES.has(finding.status)) {
@@ -170,6 +182,15 @@ export class FindingsLifecycleService {
 
     if (!finding) {
       throw new NotFoundException('Finding not found.');
+    }
+
+    if (
+      finding.classification === FindingClassification.INTERNAL &&
+      finding.observerId === access.userId
+    ) {
+      throw new ForbiddenException(
+        'The finding Issuer cannot submit a response to their own internal finding.',
+      );
     }
 
     if (TERMINAL_STATUSES.has(finding.status)) {
