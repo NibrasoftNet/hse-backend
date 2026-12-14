@@ -1,7 +1,9 @@
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
+import { Member } from '../auth/entities/member.entity.js';
 import { User } from '../auth/entities/user.entity.js';
+import { OrganizationType } from '../auth/organization/organization.constants.js';
 import { DeviceTokenEntity } from './entities/device-token.entity.js';
 import { NotificationDeliveryEntity } from './entities/notification-delivery.entity.js';
 import { NotificationRecipientEntity } from './entities/notification-recipient.entity.js';
@@ -40,11 +42,13 @@ function createNotificationRepository() {
       }),
     ),
     findOne: vi.fn(),
+    update: vi.fn(async () => ({ affected: 1 })),
   };
 }
 
 function createDispatcher(input: {
   users?: User[];
+  members?: Member[];
   deviceTokens?: DeviceTokenEntity[];
   mailSend?: ReturnType<typeof vi.fn>;
   pushSend?: ReturnType<typeof vi.fn>;
@@ -80,6 +84,7 @@ function createDispatcher(input: {
     payload: { recipientUserIds: ['user-1'], channels: [] },
     scheduledFor: null,
     dispatchedAt: null,
+    cancelledAt: null,
     createdBy: null,
     ...input.notification,
   } as NotificationEntity;
@@ -121,6 +126,9 @@ function createDispatcher(input: {
   const userRepository = {
     find: vi.fn(async () => input.users ?? []),
   };
+  const memberRepository = {
+    find: vi.fn(async () => input.members ?? []),
+  };
   const deviceTokenRepository = {
     find: vi.fn(async () => input.deviceTokens ?? []),
   };
@@ -131,6 +139,7 @@ function createDispatcher(input: {
       if (entity === NotificationRecipientEntity) return recipientRepository;
       if (entity === NotificationDeliveryEntity) return deliveryRepository;
       if (entity === User) return userRepository;
+      if (entity === Member) return memberRepository;
       if (entity === DeviceTokenEntity) return deviceTokenRepository;
       throw new Error('Unexpected repository');
     }),
@@ -149,6 +158,7 @@ function createDispatcher(input: {
     notificationRepository,
     recipientRepository,
     deliveryRepository,
+    memberRepository,
   };
 }
 
@@ -162,6 +172,7 @@ function createService(
     recipients?: Partial<Repository<NotificationRecipientEntity>>;
     deviceTokens?: Partial<Repository<DeviceTokenEntity>>;
     users?: Partial<Repository<User>>;
+    config?: { get: (key: string) => string | undefined };
   } = {},
 ) {
   const notifications = options.notifications ?? createNotificationRepository();
@@ -192,6 +203,15 @@ function createService(
   const messaging = options.messaging ?? {
     sendNotification: vi.fn(async () => undefined),
   };
+  const config =
+    options.config ??
+    ({
+      get: (key: string) =>
+        ({
+          'app.clientFrontendUrl': 'https://client.example',
+          'app.contractorFrontendUrl': 'https://contractor.example',
+        })[key],
+    } satisfies { get: (key: string) => string | undefined });
 
   const service = new NotificationService(
     notifications as unknown as Repository<NotificationEntity>,
@@ -203,6 +223,7 @@ function createService(
     worker as never,
     mail as never,
     messaging as never,
+    config as never,
   );
 
   return {
@@ -294,6 +315,70 @@ describe('NotificationService', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it('cancels future finding reminders without deleting their records', async () => {
+    const { service, notifications } = createService();
+
+    await service.cancelScheduledFindingNotifications('finding-id');
+
+    expect(notifications.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        findingId: 'finding-id',
+        cancelledAt: expect.anything(),
+      }),
+      { cancelledAt: expect.any(Date) },
+    );
+  });
+
+  it('hides future and canceled reminders from inbox and unread counts', async () => {
+    const inboxFilters: Record<string, unknown>[][] = [];
+    const findAndCount = vi.fn(
+      async (options: { where: Record<string, unknown>[] }) => {
+        inboxFilters.push(options.where);
+        return [[], 0] as const;
+      },
+    );
+    const count = vi.fn(async () => 0);
+    const { service } = createService({
+      recipients: {
+        findAndCount: findAndCount as never,
+        count: count as never,
+      },
+    });
+
+    await service.listForUser('user-1');
+
+    const where = inboxFilters[0] ?? [];
+    expect(where).toHaveLength(2);
+    for (const condition of where) {
+      expect(condition).toMatchObject({
+        userId: 'user-1',
+        notification: {
+          cancelledAt: expect.anything(),
+          scheduledFor: expect.anything(),
+        },
+      });
+    }
+    expect(count).toHaveBeenCalled();
+  });
+
+  it('marks only visible notifications as read when clearing the inbox', async () => {
+    const builder = queryBuilder();
+    const { service } = createService({
+      recipients: { createQueryBuilder: vi.fn(() => builder) as never },
+    });
+
+    await service.markAllRead('user-1');
+
+    expect(builder.where).toHaveBeenCalledWith(
+      expect.stringContaining('notification.scheduled_for <= :now'),
+      expect.objectContaining({ userId: 'user-1', now: expect.any(Date) }),
+    );
+    expect(builder.where).toHaveBeenCalledWith(
+      expect.stringContaining('notification.cancelled_at IS NULL'),
+      expect.any(Object),
+    );
+  });
+
   it('returns the existing event for a repeated dedupe key', async () => {
     const notifications = createNotificationRepository();
     notifications.findOne.mockResolvedValue({
@@ -331,6 +416,22 @@ describe('NotificationService', () => {
     expect(dispatch.notificationRepository.save).toHaveBeenCalledWith(
       expect.objectContaining({ dispatchedAt: expect.any(Date) }),
     );
+  });
+
+  it('skips a reminder that was canceled before its worker job ran', async () => {
+    const dispatch = createDispatcher({
+      notification: {
+        cancelledAt: new Date(),
+        payload: { recipientUserIds: ['user-1'], channels: [] },
+      },
+    });
+    const { service } = createService({ dataSource: dispatch.dataSource });
+
+    await expect(service.dispatch('notification-id')).resolves.toEqual({
+      skipped: true,
+      retryable: false,
+    });
+    expect(dispatch.recipientRepository.find).not.toHaveBeenCalled();
   });
 
   it('marks a delivery skipped when no push token exists', async () => {
@@ -387,7 +488,23 @@ describe('NotificationService', () => {
     await service.dispatch('notification-id');
 
     expect(messaging.sendNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ tokens: ['fcm-device-token'] }),
+      expect.objectContaining({
+        tokens: ['fcm-device-token'],
+        notification: {
+          title: 'Finding HSE-1 is ready to claim',
+          body: 'Respond before the target date.',
+        },
+        webpush: {
+          notification: {
+            icon: '/notification-icon.png',
+            image: '/notification-image.png',
+          },
+        },
+        data: {
+          notificationId: 'notification-id',
+          deepLink: '/findings/finding-id',
+        },
+      }),
     );
   });
 
@@ -448,9 +565,13 @@ describe('NotificationService', () => {
         );
       }),
     };
-    const { service, deviceTokens } = createService({
+    const updateToken = vi.fn(
+      async (_criteria: unknown, _partialEntity: unknown) => ({ affected: 0 }),
+    );
+    const { service } = createService({
       dataSource: dispatch.dataSource,
       messaging,
+      deviceTokens: { update: updateToken as never },
     });
 
     await expect(service.dispatch('notification-id')).resolves.toEqual({
@@ -461,11 +582,14 @@ describe('NotificationService', () => {
     const delivery = dispatch.deliveries.get('recipient-0:PUSH');
     expect(delivery?.status).toBe(NotificationDeliveryStatus.SKIPPED);
     expect(delivery?.lastError).toContain('no longer registered');
-    expect(deviceTokens.update).toHaveBeenCalledWith(
+    expect(updateToken).toHaveBeenCalledWith(
       { token: expect.anything() },
       { active: false },
     );
-    const tokens = deviceTokens.update.mock.calls[0][0].token;
+    const updateCriteria = updateToken.mock.calls.at(0)?.[0] as {
+      token: { _value: string[] };
+    };
+    const tokens = updateCriteria.token;
     expect(tokens._value).toEqual(['stale-token']);
   });
 
@@ -517,6 +641,59 @@ describe('NotificationService', () => {
     expect(delivery?.attempts).toBe(3);
   });
 
+  it('uses the recipient app and tenant in finding email links', async () => {
+    const dispatch = createDispatcher({
+      users: [
+        { id: 'client-user', email: 'issuer@example.com' } as User,
+        { id: 'contractor-user', email: 'contractor@example.com' } as User,
+      ],
+      members: [
+        {
+          userId: 'client-user',
+          organizationId: 'client-org',
+          organization: { type: OrganizationType.CLIENT },
+        } as Member,
+        {
+          userId: 'contractor-user',
+          organizationId: 'contractor-org',
+          organization: { type: OrganizationType.CONTRACTOR },
+        } as Member,
+      ],
+      notification: {
+        organizationId: 'client-org',
+        findingId: 'finding-id',
+        deepLink: '/findings/finding-id',
+        payload: {
+          recipientUserIds: ['client-user', 'contractor-user'],
+          channels: [NotificationChannel.EMAIL],
+        },
+      },
+    });
+    const mail = { sendNotification: vi.fn(async () => undefined) };
+    const { service } = createService({
+      dataSource: dispatch.dataSource,
+      mail,
+    });
+
+    await service.dispatch('notification-id');
+
+    expect(mail.sendNotification).toHaveBeenNthCalledWith(
+      1,
+      'issuer@example.com',
+      expect.objectContaining({
+        deepLink: 'https://client.example/client-org/findings/finding-id',
+      }),
+    );
+    expect(mail.sendNotification).toHaveBeenNthCalledWith(
+      2,
+      'contractor@example.com',
+      expect.objectContaining({
+        deepLink:
+          'https://contractor.example/contractor-org/findings/finding-id',
+      }),
+    );
+  });
+
   it('does not dispatch the same event twice', async () => {
     const dispatch = createDispatcher({
       notification: {
@@ -534,21 +711,26 @@ describe('NotificationService', () => {
   });
 
   it('marks only the signed-in user notification as read', async () => {
-    const { service, recipients } = createService({
+    const recipient = Object.assign(new NotificationRecipientEntity(), {
+      id: 'recipient-1',
+      notificationId: 'notification-id',
+      userId: 'user-1',
+      isRead: false,
+      readAt: null,
+    });
+    const saveRecipient = vi.fn(
+      async (value: NotificationRecipientEntity) => value,
+    );
+    const { service } = createService({
       recipients: {
-        findOne: vi.fn(async () => ({
-          id: 'recipient-1',
-          userId: 'user-1',
-          isRead: false,
-          readAt: null,
-        })),
-        save: vi.fn(async (value: unknown) => value),
+        findOne: vi.fn(async () => recipient) as never,
+        save: saveRecipient as never,
       },
     });
 
     await service.markRead('user-1', 'recipient-1');
 
-    expect(recipients.save).toHaveBeenCalledWith(
+    expect(saveRecipient).toHaveBeenCalledWith(
       expect.objectContaining({
         isRead: true,
         readAt: expect.any(Date),
@@ -573,5 +755,21 @@ describe('NotificationService', () => {
       expect(content.title.length).toBeGreaterThan(0);
       expect(content.body.length).toBeGreaterThan(0);
     }
+  });
+
+  it('uses internal workflow wording for internal approval and verification alerts', () => {
+    expect(
+      NOTIFICATION_TEMPLATES[NotificationEventType.FINDING_APPROVED]({
+        internalFinding: true,
+      }).body,
+    ).toBe('The finding is approved and ready for internal action.');
+    expect(
+      NOTIFICATION_TEMPLATES[
+        NotificationEventType.FINDING_PENDING_VERIFICATION
+      ]({ internalFinding: true }).body,
+    ).toBe('An internal response is waiting for verification.');
+    expect(
+      NOTIFICATION_TEMPLATES[NotificationEventType.FINDING_APPROVED]({}).body,
+    ).toBe('The finding is approved and now requires a contractor response.');
   });
 });

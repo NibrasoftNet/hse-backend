@@ -1,6 +1,9 @@
 import { registerAs } from '@nestjs/config';
 import { AppConfig } from './app-config.type.js';
-import { primaryFrontendDomain } from '../auth/config/trusted-origins.js';
+import {
+  frontendDomains,
+  primaryFrontendDomain,
+} from '../auth/config/trusted-origins.js';
 
 import {
   IsEnum,
@@ -40,11 +43,18 @@ class EnvironmentVariablesValidator {
    */
   @IsString()
   @Matches(/^\s*(https?:\/\/[^,\s]+)(\s*,\s*https?:\/\/[^,\s]+)*\s*$/, {
-    message:
-      'FRONTEND_DOMAIN must be a URL or a comma-separated list of URLs.',
+    message: 'FRONTEND_DOMAIN must be a URL or a comma-separated list of URLs.',
   })
   @IsOptional()
   FRONTEND_DOMAIN: string;
+
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  CLIENT_FRONTEND_URL: string;
+
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  CONTRACTOR_FRONTEND_URL: string;
 
   @IsUrl({ require_tld: false })
   @IsOptional()
@@ -80,12 +90,21 @@ class EnvironmentVariablesValidator {
 
 export default registerAs<AppConfig>('app', () => {
   validateConfig(process.env, EnvironmentVariablesValidator);
+  const configuredFrontendDomains = frontendDomains();
 
   return {
     nodeEnv: process.env.NODE_ENV || 'development',
     name: process.env.APP_NAME || 'app',
     workingDirectory: process.env.PWD || process.cwd(),
     frontendDomain: primaryFrontendDomain(),
+    clientFrontendUrl:
+      process.env.CLIENT_FRONTEND_URL ??
+      configuredFrontendDomains[0] ??
+      'http://localhost:4002',
+    contractorFrontendUrl:
+      process.env.CONTRACTOR_FRONTEND_URL ??
+      configuredFrontendDomains[1] ??
+      'http://localhost:4003',
     backendDomain: process.env.BACKEND_DOMAIN ?? 'http://localhost:5020',
     host: process.env.APP_HOST ?? '0.0.0.0',
     port: process.env.APP_PORT

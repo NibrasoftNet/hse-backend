@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Member } from '../auth/entities/member.entity.js';
 import { User } from '../auth/entities/user.entity.js';
 import { MailModule } from '../mail/mail.module.js';
 import { FirebaseModule } from '../utils/firabase-fcm/firebase.module.js';
@@ -19,6 +20,7 @@ import { NotificationService } from './notification.service.js';
       NotificationRecipientEntity,
       NotificationDeliveryEntity,
       DeviceTokenEntity,
+      Member,
       User,
     ]),
     MailModule,

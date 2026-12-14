@@ -10,6 +10,7 @@ export interface NotificationTemplateData {
   actorName?: string;
   projectName?: string;
   claimStatus?: string;
+  internalFinding?: boolean;
   deepLink?: string;
 }
 
@@ -105,6 +106,13 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationEventType, Template> = {
     body: contextLine(data) || 'A new finding requires your response.',
     deepLink: findingLink(data),
   }),
+  [NotificationEventType.FINDING_APPROVED]: (data) => ({
+    title: `${findingReference(data)} was approved`,
+    body: data.internalFinding
+      ? 'The finding is approved and ready for internal action.'
+      : 'The finding is approved and now requires a contractor response.',
+    deepLink: findingLink(data),
+  }),
   [NotificationEventType.FINDING_RETURNED]: (data) => ({
     title: `${findingReference(data)} was returned`,
     body: data.reason
@@ -112,14 +120,48 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationEventType, Template> = {
       : 'Your response was returned for revision.',
     deepLink: findingLink(data),
   }),
+  [NotificationEventType.FINDING_RETURNED_TO_ISSUER]: (data) => ({
+    title: `${findingReference(data)} was returned to the Issuer`,
+    body: data.reason
+      ? `The finding was returned for correction: ${data.reason}`
+      : 'The finding was returned to the Issuer for correction.',
+    deepLink: findingLink(data),
+  }),
   [NotificationEventType.FINDING_PENDING_APPROVAL]: (data) => ({
     title: `${findingReference(data)} is pending approval`,
     body: 'A new finding is waiting for your approval decision.',
     deepLink: findingLink(data),
   }),
+  [NotificationEventType.FINDING_APPROVAL_REMINDER_4H]: (data) => ({
+    title: `${findingReference(data)} is still pending approval`,
+    body: 'No approval action has been recorded within 4 hours.',
+    deepLink: findingLink(data),
+  }),
+  [NotificationEventType.FINDING_APPROVAL_ESCALATION_24H]: (data) => ({
+    title: `${findingReference(data)} has awaited approval for 24 hours`,
+    body: 'An approval decision is still required.',
+    deepLink: findingLink(data),
+  }),
+  [NotificationEventType.FINDING_APPROVAL_ESCALATION_48H]: (data) => ({
+    title: `${findingReference(data)} has awaited approval for 48 hours`,
+    body: 'This pending approval has been escalated to the assigned Super-Approver.',
+    deepLink: findingLink(data),
+  }),
   [NotificationEventType.FINDING_PENDING_VERIFICATION]: (data) => ({
     title: `${findingReference(data)} is pending verification`,
-    body: 'A contractor response is waiting for verification.',
+    body: data.internalFinding
+      ? 'An internal response is waiting for verification.'
+      : 'A contractor response is waiting for verification.',
+    deepLink: findingLink(data),
+  }),
+  [NotificationEventType.FINDING_CONTRACTOR_REMINDER_48H]: (data) => ({
+    title: `${findingReference(data)} is due in 48 hours`,
+    body: 'Submit a response or request a target-date extension from the Issuer.',
+    deepLink: findingLink(data),
+  }),
+  [NotificationEventType.FINDING_CONTRACTOR_OVERDUE]: (data) => ({
+    title: `${findingReference(data)} is overdue`,
+    body: 'Submit a response or request a target-date extension from the Issuer.',
     deepLink: findingLink(data),
   }),
   [NotificationEventType.FINDING_CLOSED]: (data) => ({

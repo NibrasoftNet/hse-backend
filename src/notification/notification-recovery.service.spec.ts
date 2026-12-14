@@ -12,12 +12,15 @@ function notification(overrides: Partial<NotificationEntity>) {
     dedupeKey: 'dedupe',
     scheduledFor: null,
     dispatchedAt: null,
+    cancelledAt: null,
     ...overrides,
   });
 }
 
 function createRecovery(notifications: NotificationEntity[]) {
-  const find = vi.fn(async () => notifications);
+  const find = vi.fn(async () =>
+    notifications.filter((notification) => !notification.cancelledAt),
+  );
   const repository = { find } as unknown as Repository<NotificationEntity>;
   const worker = { addJob: vi.fn(async () => ({})) };
   const service = { dispatch: vi.fn(async () => ({ skipped: false })) };
@@ -91,5 +94,25 @@ describe('NotificationRecoveryService', () => {
         process.env.NOTIFICATION_WORKER_ENABLED = previous;
       }
     }
+  });
+
+  it('does not requeue canceled reminders after a restart', async () => {
+    const { recovery, find, worker, service } = createRecovery([
+      notification({
+        id: 'canceled-reminder-id',
+        scheduledFor: new Date(Date.now() + 60 * 60 * 1000),
+        cancelledAt: new Date(),
+      }),
+    ]);
+
+    await recovery.onApplicationBootstrap();
+
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ cancelledAt: expect.anything() }),
+      }),
+    );
+    expect(worker.addJob).not.toHaveBeenCalled();
+    expect(service.dispatch).not.toHaveBeenCalled();
   });
 });

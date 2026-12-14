@@ -1,6 +1,8 @@
 import {
   BadRequestException,
-  ForbiddenException, HttpException, HttpStatus,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -11,7 +13,11 @@ import { paginate, type PaginateQuery } from 'nestjs-paginate';
 import { InjectMapper } from '@automapper/nestjs';
 import type { Mapper } from '@automapper/core';
 import { FindingEntity } from './entities/finding.entity.js';
-import { FindingAssignmentMode, FindingStatus } from './findings.enum.js';
+import {
+  FindingAssignmentMode,
+  FindingClassification,
+  FindingStatus,
+} from './findings.enum.js';
 import { FindingCommentEntity } from './entities/finding-comment.entity.js';
 import { FindingLifecycleEntity } from '../findings-lifecycle/entities/finding-lifecycle.entity.js';
 import {
@@ -124,7 +130,9 @@ export class FindingsService {
     });
     while (current) {
       if (seen.has(current.id) || path.length >= 3) {
-        throw new BadRequestException('The selected Area hierarchy is invalid.');
+        throw new BadRequestException(
+          'The selected Area hierarchy is invalid.',
+        );
       }
       if (!current.active) {
         throw new BadRequestException('The selected Area is inactive.');
@@ -135,10 +143,13 @@ export class FindingsService {
       if (!parentId) break;
       current = await this.areasRepo.findOne({ where: { id: parentId } });
       if (!current) {
-        throw new BadRequestException('The selected Area hierarchy is invalid.');
+        throw new BadRequestException(
+          'The selected Area hierarchy is invalid.',
+        );
       }
     }
-    if (!path.length) throw new BadRequestException('The selected Area does not exist.');
+    if (!path.length)
+      throw new BadRequestException('The selected Area does not exist.');
     return path.map((area) => area.name).join(' / ');
   }
 
@@ -407,8 +418,12 @@ export class FindingsService {
     await this.assertActiveProjectPhase(dto.projectPhase);
     if (dto.asDraft === false && !dto.superApproverId)
       throw new HttpException(
-          { errors: { findings: 'Assign a Super-Approver before submitting the finding.' } },
-          HttpStatus.BAD_REQUEST,
+        {
+          errors: {
+            findings: 'Assign a Super-Approver before submitting the finding.',
+          },
+        },
+        HttpStatus.BAD_REQUEST,
       );
     if (dto.superApproverId) {
       this.assertIssuerDoesNotAssignSelf(dto.superApproverId, access);
@@ -424,8 +439,12 @@ export class FindingsService {
       dto.asDraft === false
     ) {
       throw new HttpException(
-          { errors: { findings: 'Contractor account is required for external findings.' } },
-          HttpStatus.BAD_REQUEST,
+        {
+          errors: {
+            findings: 'Contractor account is required for external findings.',
+          },
+        },
+        HttpStatus.BAD_REQUEST,
       );
     }
 
@@ -541,8 +560,13 @@ export class FindingsService {
 
     if (original.status !== FindingStatus.REJECTED) {
       throw new HttpException(
-          { errors: { findings: 'Only REJECTED findings can be used to create a corrected draft.' } },
-          HttpStatus.BAD_REQUEST,
+        {
+          errors: {
+            findings:
+              'Only REJECTED findings can be used to create a corrected draft.',
+          },
+        },
+        HttpStatus.BAD_REQUEST,
       );
     }
 
@@ -1226,7 +1250,9 @@ export class FindingsService {
 
     // The assigned contractor is told that the finding waits for a response.
     await this.notify(() =>
-      this.findingNotifications.notifyAssignedToContractor(approved),
+      this.findingNotifications.notifyAssignedToContractor(approved, {
+        excludeUserIds: [access.userId],
+      }),
     );
 
     return approved;
@@ -1281,6 +1307,7 @@ export class FindingsService {
     await this.notify(() =>
       this.findingNotifications.notifyInitiator(returned, {
         reason: dto.reason,
+        excludeUserIds: [access.userId],
       }),
     );
 
@@ -1340,6 +1367,7 @@ export class FindingsService {
     await this.notify(() =>
       this.findingNotifications.notifyReturned(returned, {
         reason: dto.reason,
+        excludeUserIds: [access.userId],
       }),
     );
 
@@ -1395,6 +1423,7 @@ export class FindingsService {
     await this.notify(() =>
       this.findingNotifications.notifyRejected(rejected, {
         reason: dto.reason,
+        excludeUserIds: [access.userId],
       }),
     );
 
@@ -1411,6 +1440,15 @@ export class FindingsService {
     });
     if (!finding) throw new NotFoundException('Finding not found.');
     this.assertNotTerminal(finding.status);
+
+    if (
+      finding.classification === FindingClassification.INTERNAL &&
+      finding.observerId === access.userId
+    ) {
+      throw new ForbiddenException(
+        'The finding Issuer cannot submit a response to their own internal finding.',
+      );
+    }
 
     if (
       access.contractorOrganizationId &&
@@ -1472,6 +1510,7 @@ export class FindingsService {
         extraRecipientUserIds: finding.superApproverId
           ? [finding.superApproverId]
           : [],
+        excludeUserIds: [access.userId],
       }),
     );
 
@@ -1544,6 +1583,7 @@ export class FindingsService {
     await this.notify(() =>
       this.findingNotifications.notifyExtensionRequested(raised, {
         reason: dto.reason,
+        excludeUserIds: [access.userId],
       }),
     );
 
@@ -1686,7 +1726,11 @@ export class FindingsService {
     );
 
     // The contractor and the Initiator are told that the finding is closed.
-    await this.notify(() => this.findingNotifications.notifyClosed(closed, {}));
+    await this.notify(() =>
+      this.findingNotifications.notifyClosed(closed, {
+        excludeUserIds: [access.userId],
+      }),
+    );
 
     return closed;
   }
@@ -1739,6 +1783,7 @@ export class FindingsService {
     await this.notify(() =>
       this.findingNotifications.notifyWithdrawn(withdrawn, {
         reason: dto.reason,
+        excludeUserIds: [access.userId],
       }),
     );
 

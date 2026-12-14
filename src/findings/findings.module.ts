@@ -17,6 +17,7 @@ import { FindingNotificationsService } from './finding-notifications.service.js'
 import { FindingSerializationProfile } from './serialization/finding-serialization.profile.js';
 import { UserSerializationProfile } from '../auth/serialization/user-serialization.profile.js';
 import { AreaEntity } from '../admin/entities/area.entity.js';
+import { ProjectMemberEntity } from '../projects/entities/project-member.entity.js';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { AreaEntity } from '../admin/entities/area.entity.js';
       FileEntity,
       FindingAttachmentEntity,
       Member,
+      ProjectMemberEntity,
     ]),
     AccessModule,
     FilesModule,

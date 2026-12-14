@@ -4,11 +4,24 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity.js';
-import { DataSource, In, type EntityManager, type Repository } from 'typeorm';
+import {
+  DataSource,
+  In,
+  IsNull,
+  LessThanOrEqual,
+  Not,
+  type EntityManager,
+  type FindOptionsWhere,
+  type Repository,
+} from 'typeorm';
 import { WorkerService } from 'nestjs-graphile-worker';
+import { Member } from '../auth/entities/member.entity.js';
 import { User } from '../auth/entities/user.entity.js';
+import { OrganizationType } from '../auth/organization/organization.constants.js';
+import type { AllConfigType } from '../config/config.type.js';
 import { MailService } from '../mail/mail.service.js';
 import { FirebaseMessagingService } from '../utils/firabase-fcm/firebase.service.js';
 import { RegisterDeviceTokenDto } from './dto/register-device-token.dto.js';
@@ -35,6 +48,7 @@ const MAX_DELIVERY_ATTEMPTS = 3;
 type DeliveryContext = {
   notification: NotificationEntity;
   user: User | undefined;
+  member: Member | undefined;
   deviceTokens: string[];
 };
 
@@ -57,6 +71,7 @@ export class NotificationService {
     private readonly workerService: WorkerService,
     private readonly mailService: MailService,
     private readonly messagingService: FirebaseMessagingService,
+    private readonly configService: ConfigService<AllConfigType>,
   ) {}
 
   /**
@@ -152,6 +167,18 @@ export class NotificationService {
     return saved;
   }
 
+  async cancelScheduledFindingNotifications(findingId: string): Promise<void> {
+    await this.notifications.update(
+      {
+        findingId,
+        scheduledFor: Not(IsNull()),
+        dispatchedAt: IsNull(),
+        cancelledAt: IsNull(),
+      },
+      { cancelledAt: new Date() },
+    );
+  }
+
   /**
    * Fans an event out to one inbox row per recipient and one delivery row per
    * recipient/channel. Safe to call again after a worker retry: delivered
@@ -171,11 +198,22 @@ export class NotificationService {
       if (notification.dispatchedAt) {
         return { skipped: true, retryable: false };
       }
+      if (notification.cancelledAt) {
+        return { skipped: true, retryable: false };
+      }
 
       const recipients = await this.ensureRecipients(manager, notification);
       const users = await manager.getRepository(User).find({
         where: { id: In(recipients.map((recipient) => recipient.userId)) },
       });
+      const memberships =
+        recipients.length > 0 &&
+        this.resolveChannels(notification).includes(NotificationChannel.EMAIL)
+          ? await manager.getRepository(Member).find({
+              where: { userId: In(recipients.map((item) => item.userId)) },
+              relations: { organization: true },
+            })
+          : [];
       const tokens = await manager.getRepository(DeviceTokenEntity).find({
         where: {
           userId: In(recipients.map((recipient) => recipient.userId)),
@@ -183,6 +221,13 @@ export class NotificationService {
         },
       });
       const userById = new Map(users.map((user) => [user.id, user]));
+      const membershipsByUserId = new Map<string, Member[]>();
+      for (const membership of memberships) {
+        const userMemberships =
+          membershipsByUserId.get(membership.userId) ?? [];
+        userMemberships.push(membership);
+        membershipsByUserId.set(membership.userId, userMemberships);
+      }
       const tokensByUser = new Map<string, string[]>();
       for (const token of tokens) {
         const list = tokensByUser.get(token.userId) ?? [];
@@ -197,6 +242,10 @@ export class NotificationService {
         const context: DeliveryContext = {
           notification,
           user: userById.get(recipient.userId),
+          member: this.selectRecipientMember(
+            notification,
+            membershipsByUserId.get(recipient.userId) ?? [],
+          ),
           deviceTokens: tokensByUser.get(recipient.userId) ?? [],
         };
         retryable =
@@ -225,21 +274,23 @@ export class NotificationService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const [data, total] = await this.recipients.findAndCount({
-      where: { userId },
+      where: this.visibleRecipientWhere(userId),
       relations: { notification: true },
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
     });
     const unread = await this.recipients.count({
-      where: { userId, isRead: false },
+      where: this.visibleRecipientWhere(userId, false),
     });
 
     return { data, total, page, limit, unread };
   }
 
   async unreadCount(userId: string): Promise<number> {
-    return this.recipients.count({ where: { userId, isRead: false } });
+    return this.recipients.count({
+      where: this.visibleRecipientWhere(userId, false),
+    });
   }
 
   async markRead(
@@ -247,7 +298,10 @@ export class NotificationService {
     recipientId: string,
   ): Promise<NotificationRecipientEntity> {
     const recipient = await this.recipients.findOne({
-      where: { id: recipientId, userId },
+      where: this.visibleRecipientWhere(userId).map((where) => ({
+        ...where,
+        id: recipientId,
+      })),
     });
     if (!recipient) {
       throw new NotFoundException('Notification not found.');
@@ -265,7 +319,10 @@ export class NotificationService {
       .createQueryBuilder()
       .update()
       .set({ isRead: true, readAt: new Date() })
-      .where('user_id = :userId AND is_read = false', { userId })
+      .where(
+        'user_id = :userId AND is_read = false AND EXISTS (SELECT 1 FROM notification WHERE notification.id = notification_recipient.notification_id AND notification.cancelled_at IS NULL AND (notification.scheduled_for IS NULL OR notification.scheduled_for <= :now))',
+        { userId, now: new Date() },
+      )
       .execute();
     return { updated: result.affected ?? 0 };
   }
@@ -337,6 +394,31 @@ export class NotificationService {
       where: { notificationId: notification.id },
       order: { createdAt: 'ASC' },
     });
+  }
+
+  private visibleRecipientWhere(
+    userId: string,
+    isRead?: boolean,
+  ): FindOptionsWhere<NotificationRecipientEntity>[] {
+    const now = new Date();
+    const recipientFilter: FindOptionsWhere<NotificationRecipientEntity> = {
+      userId,
+      ...(isRead === undefined ? {} : { isRead }),
+    };
+
+    return [
+      {
+        ...recipientFilter,
+        notification: { cancelledAt: IsNull(), scheduledFor: IsNull() },
+      },
+      {
+        ...recipientFilter,
+        notification: {
+          cancelledAt: IsNull(),
+          scheduledFor: LessThanOrEqual(now),
+        },
+      },
+    ];
   }
 
   private async dispatchRecipient(
@@ -429,7 +511,7 @@ export class NotificationService {
       await this.mailService.sendNotification(context.user.email, {
         title: context.notification.title,
         body: context.notification.body,
-        deepLink: context.notification.deepLink,
+        deepLink: this.emailDeepLink(context),
       });
       return;
     }
@@ -446,6 +528,12 @@ export class NotificationService {
         notification: {
           title: context.notification.title,
           body: context.notification.body,
+        },
+        webpush: {
+          notification: {
+            icon: '/notification-icon.png',
+            image: '/notification-image.png',
+          },
         },
         data: {
           notificationId: context.notification.id,
@@ -477,6 +565,55 @@ export class NotificationService {
     return payloadChannels?.length
       ? payloadChannels
       : DEFAULT_NOTIFICATION_CHANNELS;
+  }
+
+  private selectRecipientMember(
+    notification: NotificationEntity,
+    memberships: Member[],
+  ): Member | undefined {
+    return (
+      memberships.find(
+        (membership) =>
+          membership.organizationId === notification.organizationId,
+      ) ??
+      memberships.find(
+        (membership) =>
+          membership.organization?.type === OrganizationType.CONTRACTOR,
+      ) ??
+      memberships.find(
+        (membership) =>
+          membership.organization?.type === OrganizationType.CLIENT,
+      ) ??
+      memberships[0]
+    );
+  }
+
+  private emailDeepLink(context: DeliveryContext): string | null {
+    const { notification, member } = context;
+    if (!notification.deepLink) {
+      return null;
+    }
+
+    const isContractor =
+      member?.organization?.type === OrganizationType.CONTRACTOR;
+    const frontendUrl = new URL(
+      isContractor
+        ? (this.configService.get('app.contractorFrontendUrl', {
+            infer: true,
+          }) ?? 'http://localhost:4003')
+        : (this.configService.get('app.clientFrontendUrl', { infer: true }) ??
+            'http://localhost:4002'),
+    );
+    const tenantId = isContractor
+      ? member.organizationId
+      : (notification.organizationId ?? member?.organizationId);
+    const route = new URL(notification.deepLink, frontendUrl);
+    const findingPath =
+      notification.findingId && tenantId
+        ? `/${encodeURIComponent(tenantId)}/findings/${encodeURIComponent(notification.findingId)}`
+        : `${route.pathname}${route.search}${route.hash}`;
+
+    return new URL(findingPath, frontendUrl).toString();
   }
 }
 

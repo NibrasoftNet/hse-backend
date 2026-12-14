@@ -49,6 +49,9 @@ export class NotificationEntity extends EntityHelper {
   @Column({ type: 'timestamptz', nullable: true })
   dispatchedAt: Date | null;
 
+  @Column({ type: 'timestamptz', nullable: true })
+  cancelledAt: Date | null;
+
   @Column({ type: 'text', nullable: true })
   createdBy: string | null;
 }

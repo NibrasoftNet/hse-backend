@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FindingsLifecycleService } from './findings-lifecycle.service.js';
-import { FindingStatus } from '../findings/findings.enum.js';
+import {
+  FindingClassification,
+  FindingStatus,
+} from '../findings/findings.enum.js';
 
 function createService() {
   const findingsRepo = {
@@ -55,6 +58,14 @@ const contractorAccess = {
   organizationType: 'contractor' as const,
   roles: ['CONTRACTOR'],
   contractorOrganizationId: 'contractor-org-1',
+};
+
+const issuerAccess = {
+  userId: 'issuer-user-1',
+  organizationId: 'org-1',
+  organizationType: 'client' as const,
+  roles: ['INITIATOR'],
+  contractorOrganizationId: null,
 };
 
 describe('FindingsLifecycleService', () => {
@@ -140,6 +151,55 @@ describe('FindingsLifecycleService', () => {
     ).rejects.toThrow('Access denied to this finding.');
   });
 
+  it('does not let the original Issuer submit a response to their internal finding', async () => {
+    const { service, findingsRepo, lifecycleRepo } = createService();
+    findingsRepo.findOne.mockResolvedValue({
+      id: 'finding-uuid',
+      classification: FindingClassification.INTERNAL,
+      status: FindingStatus.AWAITING_RESPONSE,
+      observerId: issuerAccess.userId,
+      contractorId: null,
+      investigationRequired: false,
+    });
+
+    await expect(
+      service.createCycleResponse(
+        'finding-uuid',
+        responseDto,
+        [],
+        issuerAccess,
+      ),
+    ).rejects.toThrow(
+      'The finding Issuer cannot submit a response to their own internal finding.',
+    );
+
+    expect(lifecycleRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('does not let the original Issuer update a response to their internal finding', async () => {
+    const { service, findingsRepo, lifecycleRepo } = createService();
+    findingsRepo.findOne.mockResolvedValue({
+      id: 'finding-uuid',
+      classification: FindingClassification.INTERNAL,
+      status: FindingStatus.RESPONSE_SUBMITTED,
+      observerId: issuerAccess.userId,
+      contractorId: null,
+    });
+
+    await expect(
+      service.updateCycleResponse(
+        'finding-uuid',
+        { correctiveAction: 'Updated corrective action' },
+        [],
+        issuerAccess,
+      ),
+    ).rejects.toThrow(
+      'The finding Issuer cannot submit a response to their own internal finding.',
+    );
+
+    expect(lifecycleRepo.findOne).not.toHaveBeenCalled();
+  });
+
   it('tells the Super Approver that the response waits for a verification', async () => {
     const { service, findingsRepo, findingNotifications } = createService();
     findingsRepo.findOne.mockResolvedValue({
@@ -160,8 +220,12 @@ describe('FindingsLifecycleService', () => {
       contractorAccess,
     );
 
-    expect(
-      findingNotifications.notifyPendingVerification,
-    ).toHaveBeenCalledTimes(1);
+    expect(findingNotifications.notifyPendingVerification).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'finding-uuid' }),
+      expect.objectContaining({
+        extraRecipientUserIds: ['user-2'],
+        excludeUserIds: [contractorAccess.userId],
+      }),
+    );
   });
 });
