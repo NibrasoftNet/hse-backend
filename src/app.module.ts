@@ -37,6 +37,7 @@ import { MasterDataModule } from './master-data/master-data.module.js';
 import { FindingsLifecycleModule } from './findings-lifecycle/findings-lifecycle.module.js';
 import { InternalPoolsModule } from './internal-pools/internal-pools.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 import { GraphileWorkerModule } from 'nestjs-graphile-worker';
 import { NotificationModule } from './notification/notification.module.js';
 import { StorageModule } from '@nestjs/storage';
@@ -133,6 +134,7 @@ import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
     FindingsLifecycleModule,
     InternalPoolsModule,
     AnalyticsModule,
+    ReportsModule,
     GraphileWorkerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
