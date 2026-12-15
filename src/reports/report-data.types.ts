@@ -30,6 +30,10 @@ export type FindingsReportRow = {
   assignmentMode: string;
   project: string;
   description: string;
+  createdAt: string | null;
+  closedAt: string | null;
+  area: string;
+  investigationRequired: boolean;
 };
 
 export type FindingsReportDataset = {
@@ -134,4 +138,69 @@ export type OfficialFindingReportData = {
   }>;
   initialEvidenceNames: string[];
   workflow: OfficialWorkflowEvent[];
+};
+
+export enum ReportInsightKind {
+  MANAGEMENT_SUMMARY = 'management-summary',
+  EXECUTIVE_DASHBOARD = 'executive-dashboard',
+  MONTHLY_HSE = 'monthly-hse',
+}
+
+export type ReportInsightKpis = {
+  newFindings: number;
+  closed: number;
+  open: number;
+  overdue: number;
+  pendingApproval: number;
+  awaitingResponse: number;
+  pendingVerification: number;
+  extended: number;
+  investigationRequired: number;
+  closureRate: number;
+  averageDaysToClose: number;
+};
+
+export type ReportBreakdownEntry = {
+  label: string;
+  count: number;
+};
+
+export type ReportQueueEntry = {
+  id: string;
+  recordNumber: string;
+  status: string;
+  targetDateTime: string | null;
+  daysOpen: number;
+  owner: string;
+};
+
+export type FindingsInsightsDataset = {
+  kind: ReportInsightKind;
+  generatedAt: string;
+  timeZone: string;
+  period: {
+    from: string | null;
+    to: string | null;
+    label: string;
+  };
+  filters: FindingsReportFilters;
+  kpis: ReportInsightKpis;
+  breakdowns: {
+    status: ReportBreakdownEntry[];
+    category: ReportBreakdownEntry[];
+    area: ReportBreakdownEntry[];
+    contractor: ReportBreakdownEntry[];
+  };
+  trend: Array<{
+    period: string;
+    newFindings: number;
+    closed: number;
+  }>;
+  queues: {
+    pendingApproval: ReportQueueEntry[];
+    awaitingResponse: ReportQueueEntry[];
+    pendingVerification: ReportQueueEntry[];
+    overdue: ReportQueueEntry[];
+  };
+  register: FindingsReportDataset;
 };

@@ -8,9 +8,12 @@ import { AccessModule } from '../access/access.module.js';
 import { AuditModule } from '../admin/audit.module.js';
 import { ReportsController } from './reports.controller.js';
 import { ReportsService } from './reports.service.js';
+import { ReportsInsightsService } from './reports-insights.service.js';
 import { FindingsExcelGenerator } from './generators/findings-excel.generator.js';
 import { FindingsPdfGenerator } from './generators/findings-pdf.generator.js';
 import { OfficialFindingPdfGenerator } from './generators/official-finding-pdf.generator.js';
+import { InsightsExcelGenerator } from './generators/insights-excel.generator.js';
+import { InsightsPdfGenerator } from './generators/insights-pdf.generator.js';
 
 @Module({
   imports: [
@@ -26,10 +29,13 @@ import { OfficialFindingPdfGenerator } from './generators/official-finding-pdf.g
   controllers: [ReportsController],
   providers: [
     ReportsService,
+    ReportsInsightsService,
     FindingsExcelGenerator,
     FindingsPdfGenerator,
     OfficialFindingPdfGenerator,
+    InsightsExcelGenerator,
+    InsightsPdfGenerator,
   ],
-  exports: [ReportsService],
+  exports: [ReportsService, ReportsInsightsService],
 })
 export class ReportsModule {}

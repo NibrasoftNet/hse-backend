@@ -66,6 +66,10 @@ export function toFindingsReportRow(
     assignmentMode: finding.assignmentMode,
     project: finding.project?.name ?? '—',
     description: reportPlainText(finding.description),
+    createdAt: iso(finding.createdAt),
+    closedAt: iso(finding.closedAt),
+    area: finding.area?.name ?? '—',
+    investigationRequired: finding.investigationRequired,
   };
 }
 
