@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { Logger } from '@nestjs/common';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { bearer, openAPI, organization } from 'better-auth/plugins';
 import { typeormAdapter } from '@hedystia/better-auth-typeorm';
@@ -17,11 +18,14 @@ import {
 } from './registration-policy.js';
 import { invitationAuthPlugin } from '../invitations/invitation-auth-plugin.js';
 
-export type EmailVerificationHandler = (data: {
+export type AuthEmailHandler = (data: {
   user: { email: string; name: string };
   url: string;
   token: string;
 }) => Promise<void>;
+
+export type EmailVerificationHandler = AuthEmailHandler;
+export type PasswordResetEmailHandler = AuthEmailHandler;
 
 /**
  * Builds the Better Auth instance against the application's TypeORM
@@ -32,8 +36,12 @@ export type EmailVerificationHandler = (data: {
 export function createAuth(
   dataSource: DataSource,
   config: AuthConfig,
-  options?: { sendVerificationEmail?: EmailVerificationHandler },
+  options?: {
+    sendVerificationEmail?: EmailVerificationHandler;
+    sendPasswordResetEmail?: PasswordResetEmailHandler;
+  },
 ) {
+  const logger = new Logger('BetterAuth');
   const auth = betterAuth({
     appName: config.appName,
     baseURL: config.baseUrl,
@@ -73,6 +81,32 @@ export function createAuth(
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url, token }) => {
+        const account = await dataSource.getRepository(User).findOne({
+          where: { id: user.id },
+        });
+        if (
+          !account?.active ||
+          !account.emailVerified ||
+          !options?.sendPasswordResetEmail
+        ) {
+          return;
+        }
+
+        void options
+          .sendPasswordResetEmail({
+            user: { email: user.email, name: user.name },
+            url,
+            token,
+          })
+          .catch((error: unknown) => {
+            logger.error(
+              'Unable to send password reset email',
+              error instanceof Error ? error.stack : String(error),
+            );
+          });
+      },
     },
     // Registration happens through email invitations, which already prove
     // ownership of the address, so invited users are marked verified by the

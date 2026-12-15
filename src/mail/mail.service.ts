@@ -9,6 +9,10 @@ import {
   type NotificationMailData,
 } from './mails/notification.mail.js';
 import {
+  PasswordResetMail,
+  type PasswordResetMailData,
+} from './mails/password-reset.mail.js';
+import {
   ProjectInvitationMail,
   type ProjectInvitationMailData,
 } from './mails/project-invitation.mail.js';
@@ -37,6 +41,16 @@ export class MailService {
     data: EmailVerificationMailData,
   ): Promise<void> {
     await this.mailer.send(EmailVerificationMail, {
+      to: email,
+      data,
+    });
+  }
+
+  async sendPasswordReset(
+    email: string,
+    data: PasswordResetMailData,
+  ): Promise<void> {
+    await this.mailer.send(PasswordResetMail, {
       to: email,
       data,
     });

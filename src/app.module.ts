@@ -40,7 +40,7 @@ import { AnalyticsModule } from './analytics/analytics.module.js';
 import { GraphileWorkerModule } from 'nestjs-graphile-worker';
 import { NotificationModule } from './notification/notification.module.js';
 import { StorageModule } from '@nestjs/storage';
-import { createStorageOptions } from "@/files/config/storage.config.js";
+import { createStorageOptions } from '@/files/config/storage.config.js';
 import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
 
 @Module({
@@ -95,6 +95,12 @@ import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
           {
             sendVerificationEmail: async ({ user, url }) => {
               await mailService.sendEmailVerification(user.email, {
+                name: user.name,
+                url,
+              });
+            },
+            sendPasswordResetEmail: async ({ user, url }) => {
+              await mailService.sendPasswordReset(user.email, {
                 name: user.name,
                 url,
               });

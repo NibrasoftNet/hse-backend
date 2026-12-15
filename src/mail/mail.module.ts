@@ -1,13 +1,11 @@
 import { Module } from '@nestjs/common';
-import {
-  FileTemplateEngine,
-  MailModule as NestMailModule,
-} from '@nestjs/mail';
+import { FileTemplateEngine, MailModule as NestMailModule } from '@nestjs/mail';
 import { join } from 'node:path';
 import { mailTransport } from './mail-transport.js';
 import { MailService } from './mail.service.js';
 import { EmailVerificationMail } from './mails/email-verification.mail.js';
 import { NotificationMail } from './mails/notification.mail.js';
+import { PasswordResetMail } from './mails/password-reset.mail.js';
 import { ProjectInvitationMail } from './mails/project-invitation.mail.js';
 
 @Module({
@@ -33,6 +31,7 @@ import { ProjectInvitationMail } from './mails/project-invitation.mail.js';
     ProjectInvitationMail,
     EmailVerificationMail,
     NotificationMail,
+    PasswordResetMail,
   ],
   exports: [MailService],
 })
