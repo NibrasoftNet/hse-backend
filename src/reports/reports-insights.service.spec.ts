@@ -6,6 +6,7 @@ import { ReportInsightKind } from './report-data.types.js';
 import { makeDataset } from './report-test.fixtures.js';
 import { InsightsExcelGenerator } from './generators/insights-excel.generator.js';
 import { InsightsPdfGenerator } from './generators/insights-pdf.generator.js';
+import { pdfNormalizedText } from './report-test.pdf.js';
 
 const access: RequestAccessContext = {
   userId: 'issuer-1',
@@ -118,6 +119,21 @@ describe('ReportsInsightsService', () => {
         }),
       }),
     );
+  });
+
+  it('renders the monthly report title and selected Qatar month in the PDF', async () => {
+    const { service } = createService();
+    const report = await service.export(
+      ReportInsightKind.MONTHLY_HSE,
+      { month: '2026-12', format: 'pdf' },
+      access,
+      '/api/v1/reports/insights/monthly-hse/export',
+    );
+    const text = pdfNormalizedText(report.buffer);
+    expect(text).toContain('MonthlyHSEReport');
+    expect(text).toContain('December2026');
+    expect(text).toContain('Newfindings');
+    expect(text).toContain('Overdue');
   });
 
   it('exports a real XLSX with overview, breakdown, trend and queue sheets', async () => {

@@ -5,6 +5,8 @@ import { FindingsPdfGenerator } from './generators/findings-pdf.generator.js';
 import { OfficialFindingPdfGenerator } from './generators/official-finding-pdf.generator.js';
 import { toOfficialFindingReportData } from './report-data.mapper.js';
 import { REPORT_TIME_ZONE } from './reports.constants.js';
+import { pdfNormalizedText } from './report-test.pdf.js';
+import { FindingStatus } from '../findings/findings.enum.js';
 import {
   makeDataset,
   makeFinding,
@@ -56,5 +58,60 @@ describe('report generators', () => {
     const pageObjects =
       buffer.toString('latin1').match(/\/Type \/Page\b/g) ?? [];
     expect(pageObjects.length).toBeGreaterThan(1);
+    const text = pdfNormalizedText(buffer);
+    expect(text).toContain('QAFCOHSEFINDINGRECORD');
+    expect(text).toContain('Page1of');
+  });
+
+  it('contains applicable official sections and signatures in a signed closed record', async () => {
+    const data = toOfficialFindingReportData({
+      finding: makeFinding(),
+      lifecycle: makeLifecycle(),
+      targetHistory: makeTargetHistory(),
+      documentControl: testDocumentControl,
+      generatedAt: new Date('2026-12-15T00:00:00.000Z'),
+      timeZone: REPORT_TIME_ZONE,
+    });
+    const buffer = await new OfficialFindingPdfGenerator().generate(data);
+    const text = pdfNormalizedText(buffer);
+
+    expect(text).toContain('HSE-FR-00001');
+    expect(text).toContain('Documentcontrol');
+    expect(text).toContain('Approversignature');
+    expect(text).toContain('Supervisorsignature');
+    expect(text).toContain('ClosureSignature');
+    expect(text).toContain('EnvironmentalFindingCategory');
+    expect(text).toContain('InvestigationReport');
+    expect(text).toContain('Extensionrequesthistory');
+  });
+
+  it('omits inapplicable sections from an unsigned open record', async () => {
+    const finding = makeFinding({
+      status: FindingStatus.SUBMITTED,
+      closedAt: null,
+      investigationRequired: false,
+      environmentalCategoryId: null,
+      environmentalCategory: null,
+      attachments: [],
+    });
+    const data = toOfficialFindingReportData({
+      finding,
+      lifecycle: [],
+      targetHistory: [],
+      documentControl: null,
+      generatedAt: new Date('2026-12-15T00:00:00.000Z'),
+      timeZone: REPORT_TIME_ZONE,
+    });
+    const buffer = await new OfficialFindingPdfGenerator().generate(data);
+    const text = pdfNormalizedText(buffer);
+
+    expect(text).toContain('HSE-FR-00001');
+    expect(text).not.toContain('Approversignature');
+    expect(text).not.toContain('Supervisorsignature');
+    expect(text).not.toContain('ClosureSignature');
+    expect(text).not.toContain('EnvironmentalFindingCategory');
+    expect(text).not.toContain('InvestigationReport');
+    expect(text).not.toContain('Riskassessment');
+    expect(text).not.toContain('GPS');
   });
 });
