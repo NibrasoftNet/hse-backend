@@ -68,4 +68,12 @@ export class MailService {
       },
     });
   }
+
+  async sendTestEmail(email: string): Promise<void> {
+    await this.mailer.send({
+      to: email,
+      subject: 'HSE email configuration test',
+      text: 'This is a test email from the HSE Findings Management API.',
+    });
+  }
 }

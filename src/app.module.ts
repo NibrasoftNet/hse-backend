@@ -55,7 +55,10 @@ import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
         //mailConfig,
         //googleConfig,
       ],
-      envFilePath: ['.env'],
+      envFilePath:
+        process.env.NODE_ENV === 'production'
+          ? ['.env.production', '.env']
+          : ['.env'],
     }),
     TypeOrmModule.forRootAsync({
       useClass: TypeOrmConfigService,
@@ -125,7 +128,6 @@ import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
     ProjectsModule,
     InvitationsModule,
     WinstonLoggerModule,
-    MailModule,
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: 100 }],
     }),

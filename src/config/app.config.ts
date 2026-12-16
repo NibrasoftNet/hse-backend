@@ -19,6 +19,7 @@ import {
 } from 'class-validator';
 import { EnvironmentEnum } from '../utils/general.enum.js';
 import validateConfig from '../utils/validate-config.js';
+import { assertProductionEnvironment } from './production-environment.js';
 
 class EnvironmentVariablesValidator {
   @IsEnum(EnvironmentEnum)
@@ -89,6 +90,7 @@ class EnvironmentVariablesValidator {
 }
 
 export default registerAs<AppConfig>('app', () => {
+  assertProductionEnvironment(process.env);
   validateConfig(process.env, EnvironmentVariablesValidator);
   const configuredFrontendDomains = frontendDomains();
 

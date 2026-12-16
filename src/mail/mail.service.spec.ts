@@ -24,6 +24,76 @@ describe('mailTransport', () => {
       'MAIL_TRANSPORT must be',
     );
   });
+
+  it('rejects authenticated remote SMTP without TLS in development', () => {
+    expect(() =>
+      mailTransport({
+        NODE_ENV: 'development',
+        MAIL_HOST: 'smtp.gmail.com',
+        MAIL_PORT: '587',
+        MAIL_USER: 'sender@gmail.com',
+        MAIL_PASSWORD: 'google-app-password',
+        MAIL_SECURE: 'false',
+        MAIL_REQUIRE_TLS: 'false',
+      }),
+    ).toThrow('Authenticated remote SMTP must use TLS');
+  });
+
+  it('accepts authenticated Gmail SMTP with required STARTTLS in development', () => {
+    expect(
+      mailTransport({
+        NODE_ENV: 'development',
+        MAIL_HOST: 'smtp.gmail.com',
+        MAIL_PORT: '587',
+        MAIL_USER: 'sender@gmail.com',
+        MAIL_PASSWORD: 'google-app-password',
+        MAIL_SECURE: 'false',
+        MAIL_REQUIRE_TLS: 'true',
+      }),
+    ).toBeInstanceOf(SmtpTransport);
+  });
+
+  it('requires authenticated TLS SMTP settings in production', () => {
+    expect(() =>
+      mailTransport({
+        NODE_ENV: 'production',
+        MAIL_HOST: 'smtp.gmail.com',
+        MAIL_PORT: '587',
+        MAIL_SECURE: 'false',
+        MAIL_REQUIRE_TLS: 'true',
+      }),
+    ).toThrow('MAIL_USER, MAIL_PASSWORD, MAIL_FROM');
+  });
+
+  it('accepts Gmail SMTP credentials with required STARTTLS in production', () => {
+    expect(
+      mailTransport({
+        NODE_ENV: 'production',
+        MAIL_HOST: 'smtp.gmail.com',
+        MAIL_PORT: '587',
+        MAIL_USER: 'sender@gmail.com',
+        MAIL_PASSWORD: 'google-app-password',
+        MAIL_SECURE: 'false',
+        MAIL_REQUIRE_TLS: 'true',
+        MAIL_FROM: 'HSE <sender@gmail.com>',
+      }),
+    ).toBeInstanceOf(SmtpTransport);
+  });
+
+  it('rejects non-TLS SMTP settings in production', () => {
+    expect(() =>
+      mailTransport({
+        NODE_ENV: 'production',
+        MAIL_HOST: 'smtp.gmail.com',
+        MAIL_PORT: '587',
+        MAIL_USER: 'sender@gmail.com',
+        MAIL_PASSWORD: 'google-app-password',
+        MAIL_SECURE: 'false',
+        MAIL_REQUIRE_TLS: 'false',
+        MAIL_FROM: 'HSE <sender@gmail.com>',
+      }),
+    ).toThrow('Production SMTP must use TLS');
+  });
 });
 
 describe('MailService', () => {
@@ -60,6 +130,19 @@ describe('MailService', () => {
     expect(mailer.send).toHaveBeenCalledWith(PasswordResetMail, {
       to: 'user@qafco.qa',
       data,
+    });
+  });
+
+  it('sends a plain test email to the requested recipient', async () => {
+    const mailer = { send: vi.fn(async () => ({})) };
+    const service = new MailService(mailer as unknown as Mailer);
+
+    await service.sendTestEmail('tester@example.com');
+
+    expect(mailer.send).toHaveBeenCalledWith({
+      to: 'tester@example.com',
+      subject: 'HSE email configuration test',
+      text: 'This is a test email from the HSE Findings Management API.',
     });
   });
 });

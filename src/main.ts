@@ -26,6 +26,7 @@ import { frontendDomains } from './auth/config/trusted-origins.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import helmet from 'helmet';
 import { WorkerService } from 'nestjs-graphile-worker';
+import { swaggerBasicAuth } from './utils/swagger-basic-auth.js';
 
 const logger = new Logger('HSEBackend');
 
@@ -122,6 +123,16 @@ async function bootstrap() {
     SwaggerModule.createDocument(app, options),
   );
 
+  if (
+    configService.getOrThrow('app.nodeEnv', { infer: true }) === 'production'
+  ) {
+    const docsAuth = swaggerBasicAuth(
+      configService.getOrThrow('app.swaggerUsername', { infer: true }),
+      configService.getOrThrow('app.swaggerPassword', { infer: true }),
+    );
+    app.use('/hse-docs', docsAuth);
+    app.use('/hse-docs.json', docsAuth);
+  }
   SwaggerModule.setup('hse-docs', app, document);
   app.use('/hse-docs.json', (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json');
@@ -134,6 +145,7 @@ async function bootstrap() {
   }
   await app.listen(
     configService.getOrThrow('app.port', { infer: true }),
+    configService.getOrThrow('app.host', { infer: true }),
     () => {
       logger.log(
         `${configService.getOrThrow('app.name', {
