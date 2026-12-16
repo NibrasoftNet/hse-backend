@@ -28,6 +28,9 @@ export class TypeOrmConfigService implements TypeOrmOptionsFactory {
       synchronize: this.configService.get('database.synchronize', {
         infer: true,
       }),
+      migrationsRun:
+        this.configService.get('app.nodeEnv', { infer: true }) ===
+        'production',
       namingStrategy: new SnakeCaseNamingStrategy(),
       dropSchema: false,
       keepConnectionAlive: true,
