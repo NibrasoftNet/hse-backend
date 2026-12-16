@@ -6,8 +6,9 @@ services:
   postgres:
     image: postgis/postgis:19-3.7-alpine
     volumes:
-      - hse-db:/var/lib/postgresql/data
+      - hse-db:/var/lib/postgresql
     environment:
+      PGDATA: /var/lib/postgresql
       POSTGRES_USER: "${DATABASE_USERNAME:?Set DATABASE_USERNAME before deploying}"
       POSTGRES_PASSWORD: "${DATABASE_PASSWORD:?Set DATABASE_PASSWORD before deploying}"
       POSTGRES_DB: "${DATABASE_NAME:?Set DATABASE_NAME before deploying}"
