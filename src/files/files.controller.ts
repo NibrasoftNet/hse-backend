@@ -31,7 +31,12 @@ import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-node';
 import { ApiPaginationQuery, Paginate } from 'nestjs-paginate';
 import type { PaginateQuery } from 'nestjs-paginate';
 import { filePaginationConfig } from './config/files-pagination.config.js';
-import { OrgRoles, Session } from '@thallesp/nestjs-better-auth';
+import {
+  AllowAnonymous,
+  OrgRoles,
+  Session,
+} from '@thallesp/nestjs-better-auth';
+import { Throttle } from '@nestjs/throttler';
 import { AccessContextService } from '../access/access-context.service.js';
 import type { AppSession } from '../access/access-context.service.js';
 import { ALL_ORGANIZATION_ACCESS_ROLES } from '../auth/organization/organization.constants.js';
@@ -53,7 +58,9 @@ export class FilesController {
     private readonly accessContext: AccessContextService,
   ) {}
 
-  @ApiBearerAuth('bearerAuth')
+  @AllowAnonymous()
+  @ApiOperation({ security: [] })
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('upload')
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -77,9 +84,11 @@ export class FilesController {
   @HttpCode(HttpStatus.CREATED)
   async uploadFile(
     @UploadedFile() file: StoredUpload | undefined,
-    @Session() session: AppSession,
+    @Session() session: AppSession | undefined,
   ): Promise<FileEntity> {
-    const context = await this.accessContext.fromSession(session);
+    const context = session
+      ? await this.accessContext.fromSession(session)
+      : undefined;
     return this.filesService.uploadFile(file, context);
   }
 

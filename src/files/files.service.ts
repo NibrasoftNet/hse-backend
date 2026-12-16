@@ -20,7 +20,11 @@ import { paginate, Paginated, PaginateQuery } from 'nestjs-paginate';
 import { filePaginationConfig } from './config/files-pagination.config.js';
 import type { RequestAccessContext } from '../access/access-context.service.js';
 import { AwsS3Service } from '@/utils/aws-s3/aws-s3.service.js';
-import { InjectDisk, type StorageDisk, type StoredUpload } from '@nestjs/storage';
+import {
+  InjectDisk,
+  type StorageDisk,
+  type StoredUpload,
+} from '@nestjs/storage';
 import { HSE_STORAGE_DISK } from './config/storage.config.js';
 
 /** How long a download link stays valid. */
@@ -71,12 +75,12 @@ export class FilesService {
   /**
    * Records an upload that the storage engine has already stored.
    *
-   * The bytes are on the disk by the time the route handler runs; this writes the
-   * row that says who owns the file and which organization may read it.
+   * The bytes are stored before the route handler runs; authenticated uploads are
+   * associated with their owner, while anonymous uploads remain unassigned.
    */
   async uploadFile(
     upload: StoredUpload | undefined,
-    context: RequestAccessContext,
+    context?: RequestAccessContext,
   ): Promise<FileEntity> {
     this.assertFile(upload);
 
@@ -84,8 +88,8 @@ export class FilesService {
       this.fileRepository.create({
         mimeType: upload.contentType,
         path: upload.key,
-        organizationId: context.organizationId,
-        uploadedById: context.userId,
+        organizationId: context?.organizationId ?? null,
+        uploadedById: context?.userId ?? null,
         originalName: upload.originalname,
         size: upload.size,
       }),

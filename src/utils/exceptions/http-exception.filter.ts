@@ -42,6 +42,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
   };
 
   handleException(exception: unknown, host: ArgumentsHost): void {
+    if (this.handleMultipartUploadError(exception, host)) {
+      return;
+    }
+
     const exceptionName =
       exception instanceof Error
         ? exception.constructor.name
@@ -62,6 +66,53 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     handler(exception, host);
+  }
+
+  private handleMultipartUploadError(
+    exception: unknown,
+    host: ArgumentsHost,
+  ): boolean {
+    if (!(exception instanceof Error)) {
+      return false;
+    }
+
+    const code =
+      'code' in exception && typeof exception.code === 'string'
+        ? exception.code
+        : undefined;
+    const isMulterError = exception.name === 'MulterError';
+    const hasMissingBoundary =
+      exception.message === 'Multipart: Boundary not found';
+
+    if (!isMulterError && !hasMissingBoundary) {
+      return false;
+    }
+
+    const status =
+      code === 'LIMIT_FILE_SIZE'
+        ? HttpStatus.PAYLOAD_TOO_LARGE
+        : HttpStatus.BAD_REQUEST;
+    const message =
+      status === HttpStatus.PAYLOAD_TOO_LARGE
+        ? 'Uploaded file exceeds the maximum allowed size.'
+        : hasMissingBoundary
+          ? 'Invalid multipart request; let the client set the Content-Type boundary.'
+          : 'Invalid multipart upload request.';
+    const ctx = host.switchToHttp();
+    const request = ctx.getRequest<Request>();
+    const response = ctx.getResponse<Response>();
+
+    void response.status(status).send({
+      status: false,
+      statusCode: status,
+      path: request.url,
+      message: {
+        status,
+        errors: { file: message },
+      },
+    });
+
+    return true;
   }
 
   handleHttpException(exception: HttpException, host: ArgumentsHost): void {
