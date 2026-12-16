@@ -1,9 +1,4 @@
-import {
-  Column,
-  Entity,
-  Index,
-  PrimaryGeneratedColumn,
-} from 'typeorm';
+import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import { Allow } from 'class-validator';
 import EntityHelper from '../../utils/entities/entity-helper.js';
 import { AutoMap } from '@automapper/classes';
@@ -14,12 +9,7 @@ export class FileEntity extends EntityHelper {
   @AutoMap()
   id: string;
 
-  /**
-   * Key of the object on the storage disk.
-   *
-   * The key never leaves the server: downloads are handed out as short-lived signed
-   * URLs instead.
-   */
+  /** Absolute object URL for new uploads; older records may contain only the key. */
   @AutoMap()
   @Allow()
   @Column('varchar')

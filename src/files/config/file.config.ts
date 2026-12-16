@@ -1,5 +1,5 @@
 import { registerAs } from '@nestjs/config';
-import { IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUrl } from 'class-validator';
 import { FileConfig } from './file-config.type.js';
 import validateConfig from '../../utils/validate-config.js';
 
@@ -11,6 +11,7 @@ class EnvironmentVariablesValidator {
   SECRET_ACCESS_KEY: string;
 
   @IsString()
+  @IsNotEmpty()
   AWS_DEFAULT_S3_BUCKET: string;
 
   @IsString()
@@ -20,15 +21,14 @@ class EnvironmentVariablesValidator {
   @IsString()
   AWS_S3_REGION: string;
 
-  @IsString()
+  @IsUrl({ require_tld: false, protocols: ['http', 'https'] })
   AWS_S3_ENDPOINT: string;
 }
 
 export default registerAs<FileConfig>('file', () => {
   validateConfig(process.env, EnvironmentVariablesValidator);
   return {
-    accessKeyId:
-      process.env.ACCESS_KEY_ID ?? process.env.AWS_ACCESS_KEY_ID,
+    accessKeyId: process.env.ACCESS_KEY_ID ?? process.env.AWS_ACCESS_KEY_ID,
     secretAccessKey:
       process.env.SECRET_ACCESS_KEY ?? process.env.AWS_SECRET_ACCESS_KEY,
     awsDefaultS3Bucket: process.env.AWS_DEFAULT_S3_BUCKET!,

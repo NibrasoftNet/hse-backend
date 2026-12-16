@@ -4,7 +4,9 @@ import {
   HttpStatus,
   Injectable,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { AllConfigType } from '../config/config.type.js';
 import { FileEntity } from './entities/file.entity.js';
 import {
   DataSource,
@@ -40,6 +42,7 @@ export class FilesService {
     private readonly awsS3Service: AwsS3Service,
     @InjectDisk(HSE_STORAGE_DISK)
     private readonly disk: StorageDisk,
+    private readonly configService: ConfigService<AllConfigType>,
   ) {}
 
   async findAllPaginated(
@@ -87,7 +90,7 @@ export class FilesService {
     return this.fileRepository.save(
       this.fileRepository.create({
         mimeType: upload.contentType,
-        path: upload.key,
+        path: this.getObjectUrl(upload.key),
         organizationId: context?.organizationId ?? null,
         uploadedById: context?.userId ?? null,
         originalName: upload.originalname,
@@ -127,7 +130,7 @@ export class FilesService {
     const previousKey = fileToUpdate.path;
 
     fileToUpdate.mimeType = upload.contentType;
-    fileToUpdate.path = upload.key;
+    fileToUpdate.path = this.getObjectUrl(upload.key);
     fileToUpdate.originalName = upload.originalname;
     fileToUpdate.size = upload.size;
 
@@ -173,7 +176,7 @@ export class FilesService {
     file: FileEntity,
     expiresInMs: number = FILE_DOWNLOAD_URL_TTL_MS,
   ): Promise<{ url: string; expiresIn: number }> {
-    const url = await this.disk.signedUrl(file.path, {
+    const url = await this.disk.signedUrl(this.getObjectKey(file.path), {
       expiresIn: expiresInMs,
     });
 
@@ -221,7 +224,7 @@ export class FilesService {
           return await manager.save(
             this.fileRepository.create({
               mimeType: upload.contentType,
-              path: upload.key,
+              path: this.getObjectUrl(upload.key),
               organizationId: context.organizationId,
               uploadedById: context.userId,
               originalName: upload.originalname,
@@ -245,7 +248,7 @@ export class FilesService {
     }
 
     try {
-      await this.disk.delete(key);
+      await this.disk.delete(this.getObjectKey(key));
     } catch (error: unknown) {
       this.logger.warn(
         `Could not delete the stored object ${key}: ${
@@ -262,6 +265,66 @@ export class FilesService {
     if (file.organizationId !== context.organizationId) {
       throw new ForbiddenException('You do not have access to this file.');
     }
+  }
+
+  private getObjectUrl(key: string): string {
+    const endpoint = this.getStorageEndpoint();
+    const bucket = this.configService.getOrThrow('file.awsDefaultS3Bucket', {
+      infer: true,
+    });
+    const endpointPath = endpoint.pathname.replace(/\/+$/, '');
+    const objectPath = [bucket, ...key.split('/')]
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+
+    return `${endpoint.origin}${endpointPath}/${objectPath}`;
+  }
+
+  private getObjectKey(path: string): string {
+    let objectUrl: URL;
+    try {
+      objectUrl = new URL(path);
+    } catch {
+      return path;
+    }
+
+    const endpoint = this.getStorageEndpoint();
+    if (objectUrl.origin !== endpoint.origin) {
+      return path;
+    }
+
+    const bucket = this.configService.getOrThrow('file.awsDefaultS3Bucket', {
+      infer: true,
+    });
+    const endpointPath = endpoint.pathname.replace(/\/+$/, '');
+    const objectPrefix = `${endpointPath}/${encodeURIComponent(bucket)}/`;
+    if (!objectUrl.pathname.startsWith(objectPrefix)) {
+      return path;
+    }
+
+    return objectUrl.pathname
+      .slice(objectPrefix.length)
+      .split('/')
+      .map((segment) => decodeURIComponent(segment))
+      .join('/');
+  }
+
+  private getStorageEndpoint(): URL {
+    const endpoint = new URL(
+      this.configService.getOrThrow('file.awsS3Endpoint', { infer: true }),
+    );
+    if (
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash
+    ) {
+      throw new Error(
+        'AWS_S3_ENDPOINT must not include credentials, a query, or a fragment.',
+      );
+    }
+
+    return endpoint;
   }
 
   private assertFile(

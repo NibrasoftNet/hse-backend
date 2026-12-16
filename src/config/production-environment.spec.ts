@@ -85,4 +85,22 @@ describe('assertProductionEnvironment', () => {
       }),
     ).toThrow('Gmail SMTP must use port 587 with required STARTTLS');
   });
+
+  it('requires a clean HTTPS storage endpoint in production', () => {
+    expect(() =>
+      assertProductionEnvironment({
+        ...validProductionEnvironment,
+        AWS_S3_ENDPOINT: 'http://storage-api.nibrasoft.com',
+      }),
+    ).toThrow('AWS_S3_ENDPOINT must use HTTPS');
+
+    expect(() =>
+      assertProductionEnvironment({
+        ...validProductionEnvironment,
+        AWS_S3_ENDPOINT: 'https://storage-api.nibrasoft.com?token=secret',
+      }),
+    ).toThrow(
+      'AWS_S3_ENDPOINT must not include credentials, a query, or a fragment',
+    );
+  });
 });

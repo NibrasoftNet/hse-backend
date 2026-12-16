@@ -148,6 +148,21 @@ export function assertProductionEnvironment(
 
   parseHttpsUrl(env.CLIENT_FRONTEND_URL!, 'CLIENT_FRONTEND_URL');
   parseHttpsUrl(env.CONTRACTOR_FRONTEND_URL!, 'CONTRACTOR_FRONTEND_URL');
+
+  const storageEndpoint = parseHttpsUrl(
+    env.AWS_S3_ENDPOINT!,
+    'AWS_S3_ENDPOINT',
+  );
+  if (
+    storageEndpoint.username ||
+    storageEndpoint.password ||
+    storageEndpoint.search ||
+    storageEndpoint.hash
+  ) {
+    throw new Error(
+      'AWS_S3_ENDPOINT must not include credentials, a query, or a fragment.',
+    );
+  }
 }
 
 function parseHttpsUrl(value: string, name: string): URL {
