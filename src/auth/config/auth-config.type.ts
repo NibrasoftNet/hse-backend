@@ -5,4 +5,5 @@ export type AuthConfig = {
   trustedOrigins: string[];
   enableSchemaSync: boolean;
   bootstrapAdminEmail?: string;
+  cookieDomain?: string;
 };

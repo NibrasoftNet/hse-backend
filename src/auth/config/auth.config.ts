@@ -27,5 +27,6 @@ export default registerAs<AuthConfig>('auth', () => {
     trustedOrigins: trustedOrigins(),
     enableSchemaSync: process.env.DATABASE_SYNCHRONIZE === 'true',
     bootstrapAdminEmail: process.env.SEED_SUPERADMIN_EMAIL,
+    cookieDomain: process.env.AUTH_COOKIE_DOMAIN,
   };
 });

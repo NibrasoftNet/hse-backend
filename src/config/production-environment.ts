@@ -10,6 +10,7 @@ const requiredProductionVariables = [
   'CONTRACTOR_FRONTEND_URL',
   'BACKEND_DOMAIN',
   'BETTER_AUTH_URL',
+  'AUTH_COOKIE_DOMAIN',
   'SEED_SUPERADMIN_EMAIL',
   'SEED_SUPERADMIN_NAME',
   'SEED_SUPERADMIN_PASSWORD',
@@ -151,6 +152,32 @@ export function assertProductionEnvironment(
   const authUrl = parseHttpsUrl(env.BETTER_AUTH_URL!, 'BETTER_AUTH_URL');
   if (authUrl.origin !== backendDomain.origin) {
     throw new Error('BETTER_AUTH_URL must use the BACKEND_DOMAIN origin.');
+  }
+
+  const cookieDomain = env.AUTH_COOKIE_DOMAIN!.toLowerCase();
+  if (
+    !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(
+      cookieDomain,
+    )
+  ) {
+    throw new Error('AUTH_COOKIE_DOMAIN must be a valid parent domain.');
+  }
+
+  const applicationHosts = [
+    backendDomain.hostname,
+    ...frontendOrigins.map((origin) => new URL(origin).hostname),
+    new URL(env.CLIENT_FRONTEND_URL!).hostname,
+    new URL(env.CONTRACTOR_FRONTEND_URL!).hostname,
+  ];
+  if (
+    applicationHosts.some(
+      (hostname) =>
+        hostname !== cookieDomain && !hostname.endsWith(`.${cookieDomain}`),
+    )
+  ) {
+    throw new Error(
+      'AUTH_COOKIE_DOMAIN must be a parent domain of BACKEND_DOMAIN and all frontend domains.',
+    );
   }
 
   parseHttpsUrl(env.CLIENT_FRONTEND_URL!, 'CLIENT_FRONTEND_URL');

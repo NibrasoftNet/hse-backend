@@ -48,6 +48,14 @@ export function createAuth(
     basePath: '/api/auth',
     secret: config.secret,
     trustedOrigins: config.trustedOrigins,
+    advanced: config.cookieDomain
+      ? {
+          crossSubDomainCookies: {
+            enabled: true,
+            domain: config.cookieDomain,
+          },
+        }
+      : undefined,
     database: typeormAdapter(dataSource, {
       enableSchemaSync: config.enableSchemaSync,
     }),

@@ -8,11 +8,12 @@ const validProductionEnvironment: NodeJS.ProcessEnv = {
   APP_PORT: '5002',
   API_PREFIX: 'api',
   FRONTEND_DOMAIN:
-    'https://client.qafco.qa,https://contractor.qafco.qa,https://admin.qafco.qa',
-  CLIENT_FRONTEND_URL: 'https://client.qafco.qa',
-  CONTRACTOR_FRONTEND_URL: 'https://contractor.qafco.qa',
+    'https://hse-client.nibrasoft.com,https://hse-contractor.nibrasoft.com,https://hse-superadmin.nibrasoft.com',
+  CLIENT_FRONTEND_URL: 'https://hse-client.nibrasoft.com',
+  CONTRACTOR_FRONTEND_URL: 'https://hse-contractor.nibrasoft.com',
   BACKEND_DOMAIN: 'https://hse-backend.nibrasoft.com',
   BETTER_AUTH_URL: 'https://hse-backend.nibrasoft.com',
+  AUTH_COOKIE_DOMAIN: 'nibrasoft.com',
   SEED_SUPERADMIN_EMAIL: 'admin@qafco.qa',
   SEED_SUPERADMIN_NAME: 'QAFCO Super Admin',
   SEED_SUPERADMIN_PASSWORD: 'a-secure-bootstrap-password',
@@ -126,6 +127,17 @@ describe('assertProductionEnvironment', () => {
       }),
     ).toThrow(
       'AWS_S3_ENDPOINT must not include credentials, a query, or a fragment',
+    );
+  });
+
+  it('requires the auth cookie domain to cover backend and frontend hosts', () => {
+    expect(() =>
+      assertProductionEnvironment({
+        ...validProductionEnvironment,
+        AUTH_COOKIE_DOMAIN: 'other-domain.com',
+      }),
+    ).toThrow(
+      'AUTH_COOKIE_DOMAIN must be a parent domain of BACKEND_DOMAIN and all frontend domains.',
     );
   });
 });
