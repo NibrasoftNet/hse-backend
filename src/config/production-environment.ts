@@ -11,6 +11,8 @@ const requiredProductionVariables = [
   'BACKEND_DOMAIN',
   'BETTER_AUTH_URL',
   'SEED_SUPERADMIN_EMAIL',
+  'SEED_SUPERADMIN_NAME',
+  'SEED_SUPERADMIN_PASSWORD',
   'SEED_PROJECT_CONTRACTOR_SLUG',
   'SWAGGER_USERNAME',
   'SWAGGER_PASSWORD',
@@ -37,7 +39,7 @@ const requiredProductionVariables = [
 ] as const;
 
 const placeholderPattern =
-  /replace[-_ ]with|change[-_ ]me|example\.(com|net|org)/i;
+  /replace[-_ ]with|change[-_ ]me|example\.(com|net|org|local)/i;
 
 export function assertProductionEnvironment(
   env: NodeJS.ProcessEnv = process.env,
@@ -110,6 +112,11 @@ export function assertProductionEnvironment(
   }
   if (!isEmail(env.SEED_SUPERADMIN_EMAIL!)) {
     throw new Error('SEED_SUPERADMIN_EMAIL must be a valid email address.');
+  }
+  if (env.SEED_SUPERADMIN_PASSWORD!.length < 12) {
+    throw new Error(
+      'SEED_SUPERADMIN_PASSWORD must be at least 12 characters in production.',
+    );
   }
 
   const mailPort = env.MAIL_PORT;

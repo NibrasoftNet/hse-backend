@@ -54,6 +54,10 @@ services:
       APP_PORT: '5002'
       DATABASE_HOST: postgres
       DATABASE_PORT: '5432'
+      SEED_SUPERADMIN_EMAIL: "${SEED_SUPERADMIN_EMAIL:?Set SEED_SUPERADMIN_EMAIL before deploying}"
+      SEED_SUPERADMIN_NAME: "${SEED_SUPERADMIN_NAME:?Set SEED_SUPERADMIN_NAME before deploying}"
+      SEED_SUPERADMIN_PASSWORD: "${SEED_SUPERADMIN_PASSWORD:?Set SEED_SUPERADMIN_PASSWORD before deploying}"
+      SEED_PROJECT_CONTRACTOR_SLUG: ccc
     ports:
       - target: 5002
         published: 5002

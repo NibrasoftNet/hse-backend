@@ -7,6 +7,7 @@ import appConfig from './config/app.config.js';
 import authConfig from './auth/config/auth.config.js';
 import databaseConfig from './database/config/database.config.js';
 import fileConfig from './files/config/file.config.js';
+import seedConfig from './config/seed.config.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource, DataSourceOptions } from 'typeorm';
@@ -16,7 +17,7 @@ import { classes } from '@automapper/classes';
 import { HealthModule } from './health/health.module.js';
 import { FilesModule } from './files/files.module.js';
 import { WinstonLoggerModule } from './logger/winston-logger.module.js';
-import { AuthModule } from '@thallesp/nestjs-better-auth';
+import { AuthModule, AuthService } from '@thallesp/nestjs-better-auth';
 import { createAuth } from './auth/create-auth.js';
 import { RbacExampleModule } from './auth/rbac-example/rbac-example.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
@@ -42,6 +43,7 @@ import { NotificationModule } from './notification/notification.module.js';
 import { StorageModule } from '@nestjs/storage';
 import { createStorageOptions } from '@/files/config/storage.config.js';
 import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
+import { ProductionBootstrapSeedService } from './database/seeds/production-bootstrap-seed.service.js';
 
 @Module({
   imports: [
@@ -52,6 +54,7 @@ import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
         authConfig,
         databaseConfig,
         fileConfig,
+        seedConfig,
         //mailConfig,
         //googleConfig,
       ],
@@ -94,6 +97,9 @@ import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
               'auth.enableSchemaSync',
               { infer: true },
             ),
+            bootstrapAdminEmail: configService.get('auth.bootstrapAdminEmail', {
+              infer: true,
+            }),
           },
           {
             sendVerificationEmail: async ({ user, url }) => {
@@ -156,6 +162,20 @@ import { AwsS3Module } from './utils/aws-s3/aws-s3.module.js';
   ],
   controllers: [],
   providers: [
+    {
+      provide: ProductionBootstrapSeedService,
+      useFactory: (
+        dataSource: DataSource,
+        configService: ConfigService<AllConfigType>,
+        authService: AuthService<ReturnType<typeof createAuth>>,
+      ) =>
+        new ProductionBootstrapSeedService(
+          dataSource,
+          configService,
+          authService,
+        ),
+      inject: [DataSource, ConfigService, AuthService],
+    },
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,

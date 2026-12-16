@@ -14,6 +14,8 @@ const validProductionEnvironment: NodeJS.ProcessEnv = {
   BACKEND_DOMAIN: 'https://hse-backend.nibrasoft.com',
   BETTER_AUTH_URL: 'https://hse-backend.nibrasoft.com',
   SEED_SUPERADMIN_EMAIL: 'admin@qafco.qa',
+  SEED_SUPERADMIN_NAME: 'QAFCO Super Admin',
+  SEED_SUPERADMIN_PASSWORD: 'a-secure-bootstrap-password',
   SEED_PROJECT_CONTRACTOR_SLUG: 'approved-contractor',
   BETTER_AUTH_SECRET: 'a'.repeat(32),
   SWAGGER_USERNAME: 'hse-docs',
@@ -61,6 +63,29 @@ describe('assertProductionEnvironment', () => {
         AWS_S3_ENDPOINT: 'https://replace-with-rustfs-hostname',
       }),
     ).toThrow('AWS_S3_ENDPOINT, MAIL_PASSWORD');
+
+    expect(() =>
+      assertProductionEnvironment({
+        ...validProductionEnvironment,
+        SEED_SUPERADMIN_PASSWORD: 'replace-with-password',
+      }),
+    ).toThrow('SEED_SUPERADMIN_PASSWORD');
+
+    expect(() =>
+      assertProductionEnvironment({
+        ...validProductionEnvironment,
+        SEED_SUPERADMIN_EMAIL: 'admin@example.local',
+      }),
+    ).toThrow('SEED_SUPERADMIN_EMAIL');
+  });
+
+  it('requires a strong bootstrap password in production', () => {
+    expect(() =>
+      assertProductionEnvironment({
+        ...validProductionEnvironment,
+        SEED_SUPERADMIN_PASSWORD: 'short',
+      }),
+    ).toThrow('SEED_SUPERADMIN_PASSWORD must be at least 12 characters');
   });
 
   it('rejects unsafe database, mail, and origin settings', () => {
