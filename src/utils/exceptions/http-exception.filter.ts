@@ -302,11 +302,20 @@ export class HttpExceptionFilter implements ExceptionFilter {
     exceptionType: string,
     exception: unknown,
   ): void {
+    const loggedException =
+      exception instanceof Error
+        ? {
+            name: exception.name,
+            message: exception.message,
+            stack: exception.stack,
+          }
+        : exception;
+
     this.loggerService.error(request.url, {
       description: request.url,
       class: exceptionType,
       function: 'exception',
-      exception,
+      exception: loggedException,
     });
   }
 }

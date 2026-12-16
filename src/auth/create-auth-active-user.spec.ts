@@ -5,6 +5,7 @@ import { createAuth, type PasswordResetEmailHandler } from './create-auth.js';
 function createAuthWithAccount(
   account: { active: boolean; emailVerified: boolean },
   sendPasswordResetEmail?: PasswordResetEmailHandler,
+  cookieDomain?: string,
 ) {
   const dataSource = {
     getRepository: vi.fn(() => ({
@@ -18,6 +19,7 @@ function createAuthWithAccount(
       secret: 'active-user-test-secret-32-characters',
       trustedOrigins: [],
       enableSchemaSync: false,
+      cookieDomain,
     },
     { sendPasswordResetEmail },
   );
@@ -25,6 +27,19 @@ function createAuthWithAccount(
 }
 
 describe('deactivated account session policy', () => {
+  it('configures Better Auth to share cookies with the configured parent domain', () => {
+    const { auth } = createAuthWithAccount(
+      { active: true, emailVerified: true },
+      undefined,
+      'nibrasoft.com',
+    );
+
+    expect(auth.options.advanced?.crossSubDomainCookies).toEqual({
+      enabled: true,
+      domain: 'nibrasoft.com',
+    });
+  });
+
   it('rejects session creation for a deactivated user', async () => {
     const { auth } = createAuthWithAccount({
       active: false,

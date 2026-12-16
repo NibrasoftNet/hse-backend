@@ -100,6 +100,9 @@ import { ProductionBootstrapSeedService } from './database/seeds/production-boot
             bootstrapAdminEmail: configService.get('auth.bootstrapAdminEmail', {
               infer: true,
             }),
+            cookieDomain: configService.get('auth.cookieDomain', {
+              infer: true,
+            }),
           },
           {
             sendVerificationEmail: async ({ user, url }) => {

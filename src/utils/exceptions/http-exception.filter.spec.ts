@@ -18,16 +18,18 @@ describe('HttpExceptionFilter', () => {
   let response: Response;
   let send: ReturnType<typeof vi.fn>;
   let status: ReturnType<typeof vi.fn>;
+  let logError: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     send = vi.fn();
     status = vi.fn().mockReturnThis();
+    logError = vi.fn();
     response = {
       status,
       send,
     } as unknown as Response;
     filter = new HttpExceptionFilter({
-      error: vi.fn(),
+      error: logError,
     } as unknown as WinstonLoggerService);
   });
 
@@ -49,6 +51,15 @@ describe('HttpExceptionFilter', () => {
     });
     expect(JSON.stringify(send.mock.calls[0][0])).not.toContain('secret');
     expect(JSON.stringify(send.mock.calls[0][0])).not.toContain('stack');
+    expect(logError).toHaveBeenCalledOnce();
+    const loggedData = logError.mock.calls[0][1] as {
+      exception: Record<string, unknown>;
+    };
+    expect(loggedData.exception).toEqual({
+      name: 'Error',
+      message: 'database password is secret',
+      stack: expect.any(String),
+    });
   });
 
   it('preserves known HTTP errors without appending a stack trace', () => {

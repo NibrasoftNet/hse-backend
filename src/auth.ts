@@ -21,6 +21,7 @@ const config: AuthConfig = {
   trustedOrigins: trustedOrigins(),
   enableSchemaSync: process.env.DATABASE_SYNCHRONIZE === 'true',
   bootstrapAdminEmail: process.env.SEED_SUPERADMIN_EMAIL,
+  cookieDomain: process.env.AUTH_COOKIE_DOMAIN,
 };
 
 export const auth = createAuth(AppDataSource, config);
