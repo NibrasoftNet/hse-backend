@@ -87,3 +87,4 @@ volumes:
 networks:
   hse-network:
     driver: overlay
+    attachable: true
