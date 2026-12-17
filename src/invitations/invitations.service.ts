@@ -18,6 +18,8 @@ import { Organization } from '../auth/entities/organization.entity.js';
 import { User } from '../auth/entities/user.entity.js';
 import type { createAuth } from '../auth/create-auth.js';
 import {
+  OrganizationRole,
+  OrganizationType,
   assertOrganizationType,
   assertRolesAllowedForOrganization,
 } from '../auth/organization/organization.constants.js';
@@ -27,7 +29,7 @@ import { ProjectMemberEntity } from '../projects/entities/project-member.entity.
 import type { AcceptProjectInvitationDto } from './dto/accept-project-invitation.dto.js';
 import type { CreateProjectInvitationDto } from './dto/create-project-invitation.dto.js';
 import { ProjectInvitationEntity } from './entities/project-invitation.entity.js';
-import { ProjectInvitationStatus } from "@/invitations/invitation.enum.js";
+import { ProjectInvitationStatus } from '@/invitations/invitation.enum.js';
 import { paginate, type Paginated, type PaginateQuery } from 'nestjs-paginate';
 import { invitationsPaginationConfig } from './config/invitations-pagination.config.js';
 
@@ -63,8 +65,14 @@ export class InvitationsService {
     });
   }
 
-  findAllPaginated(query: PaginateQuery): Promise<Paginated<ProjectInvitationEntity>> {
-    return paginate(query, this.invitationsRepository, invitationsPaginationConfig);
+  findAllPaginated(
+    query: PaginateQuery,
+  ): Promise<Paginated<ProjectInvitationEntity>> {
+    return paginate(
+      query,
+      this.invitationsRepository,
+      invitationsPaginationConfig,
+    );
   }
 
   async createInvitation(
@@ -91,9 +99,10 @@ export class InvitationsService {
       );
     }
 
+    let organizationType: OrganizationType;
     try {
-      const type = assertOrganizationType(organization.type);
-      assertRolesAllowedForOrganization(type, [dto.role]);
+      organizationType = assertOrganizationType(organization.type);
+      assertRolesAllowedForOrganization(organizationType, [dto.role]);
     } catch (error) {
       throw new BadRequestException(
         error instanceof Error ? error.message : 'Invalid organization role.',
@@ -146,7 +155,11 @@ export class InvitationsService {
       payload: { organizationId: organization.id, role: invitation.role },
     });
 
-    const acceptUrl = this.buildAcceptUrl(invitation.token);
+    const acceptUrl = this.buildAcceptUrl(
+      invitation.token,
+      organizationType,
+      invitation.role,
+    );
     const emailSent = await this.sendInvitationEmail(
       invitation,
       organization.name,
@@ -208,7 +221,11 @@ export class InvitationsService {
       payload: { expiresAt: invitation.expiresAt.toISOString() },
     });
 
-    const acceptUrl = this.buildAcceptUrl(invitation.token);
+    const acceptUrl = this.buildAcceptUrl(
+      invitation.token,
+      assertOrganizationType(invitation.organization.type),
+      invitation.role,
+    );
     const emailSent = await this.sendInvitationEmail(
       invitation,
       invitation.organization.name,
@@ -398,10 +415,28 @@ export class InvitationsService {
     });
   }
 
-  private buildAcceptUrl(token: string): string {
+  private buildAcceptUrl(
+    token: string,
+    organizationType: OrganizationType,
+    role: string,
+  ): string {
+    const configuredFrontendDomain =
+      role === OrganizationRole.SUPERADMIN
+        ? this.configService.get<string>('app.frontendDomain', {
+            infer: true,
+          })
+        : organizationType === OrganizationType.CLIENT
+          ? this.configService.get<string>('app.clientFrontendUrl', {
+              infer: true,
+            })
+          : this.configService.get<string>('app.contractorFrontendUrl', {
+              infer: true,
+            });
     const frontendDomain = (
-      this.configService.get<string>('app.frontendDomain', { infer: true }) ??
-      'http://localhost:4002'
+      configuredFrontendDomain ??
+      (organizationType === OrganizationType.CLIENT
+        ? 'http://localhost:4002'
+        : 'http://localhost:4003')
     ).replace(/\/$/, '');
 
     return `${frontendDomain}/accept-invitation?token=${encodeURIComponent(token)}`;
