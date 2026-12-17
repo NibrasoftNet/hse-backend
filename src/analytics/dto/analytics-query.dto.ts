@@ -7,7 +7,9 @@ export class AnalyticsQueryDto {
   @IsUUID()
   projectId?: string;
 
-  @ApiPropertyOptional({ description: 'Filter metrics by contractor organization UUID' })
+  @ApiPropertyOptional({
+    description: 'Filter metrics by contractor organization UUID',
+  })
   @IsOptional()
   @IsUUID()
   contractorId?: string;

@@ -6,10 +6,7 @@ import { FindingEntity } from '../findings/entities/finding.entity.js';
 import { AccessModule } from '../access/access.module.js';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([FindingEntity]),
-    AccessModule,
-  ],
+  imports: [TypeOrmModule.forFeature([FindingEntity]), AccessModule],
   controllers: [AnalyticsController],
   providers: [AnalyticsService],
   exports: [AnalyticsService],

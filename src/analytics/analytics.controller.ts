@@ -23,7 +23,9 @@ export class AnalyticsController {
   ) {}
 
   @Get('kpis')
-  @ApiOperation({ summary: 'Get scoped HSE finding KPI metrics for dashboards' })
+  @ApiOperation({
+    summary: 'Get scoped HSE finding KPI metrics for dashboards',
+  })
   @ApiOkResponse({ type: AnalyticsKpiDto })
   async getKpis(
     @Query() query: AnalyticsQueryDto,
@@ -34,7 +36,9 @@ export class AnalyticsController {
   }
 
   @Get('charts')
-  @ApiOperation({ summary: 'Get scoped HSE finding chart breakdown data for dashboards' })
+  @ApiOperation({
+    summary: 'Get scoped HSE finding chart breakdown data for dashboards',
+  })
   @ApiOkResponse({ type: AnalyticsChartDto })
   async getCharts(
     @Query() query: AnalyticsQueryDto,

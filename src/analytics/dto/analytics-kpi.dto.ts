@@ -14,10 +14,19 @@ export class AnalyticsKpiDto {
   closed: number;
 
   @ApiProperty()
+  drafts: number;
+
+  @ApiProperty()
   pendingApproval: number;
 
   @ApiProperty()
+  returnedToInitiator: number;
+
+  @ApiProperty()
   awaitingResponse: number;
+
+  @ApiProperty()
+  returnedToContractor: number;
 
   @ApiProperty()
   pendingVerification: number;
