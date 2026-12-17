@@ -15,7 +15,15 @@ import {
   parseRoleList,
 } from '../../auth/organization/organization.constants.js';
 import { ProjectEntity } from '../../projects/entities/project.entity.js';
+import {
+  FindingCategoryEntity,
+  FindingCategoryType,
+} from '../../findings-categories/entities/finding-category.entity.js';
 import { PROJECT } from './master-data/master-data.values.js';
+import {
+  ENVIRONMENTAL_CATEGORIES,
+  HAZARD_CATEGORIES,
+} from './finding-category-seed-data.js';
 
 const PRODUCTION_SEED_LOCK = 'qafco-hse-production-bootstrap-seed';
 
@@ -103,6 +111,10 @@ export class ProductionBootstrapSeedService implements OnApplicationBootstrap {
 
       await this.ensureSuperAdminMembership(manager, qafco, superAdmin);
       await this.ensureProject(manager, qafco, projectContractor);
+      const createdCategories = await this.ensureFindingCategories(manager);
+      this.logger.log(
+        `Finding categories are ready (${createdCategories} created).`,
+      );
     });
 
     this.logger.log('Production bootstrap seed data is ready.');
@@ -257,5 +269,69 @@ export class ProductionBootstrapSeedService implements OnApplicationBootstrap {
         contractorId: contractor.id,
       }),
     );
+  }
+
+  private async ensureFindingCategories(
+    manager: EntityManager,
+  ): Promise<number> {
+    const categories = manager.getRepository(FindingCategoryEntity);
+    const existing = await categories.find({ withDeleted: true });
+    const categoriesBySlug = new Map(
+      existing.map((category) => [category.slug, category]),
+    );
+    let createdCount = 0;
+
+    const ensureCategory = async (
+      data: { name: string; slug: string },
+      type: FindingCategoryType,
+      parentId: string | null,
+      sortOrder: number,
+    ): Promise<FindingCategoryEntity> => {
+      const existingCategory = categoriesBySlug.get(data.slug);
+      if (existingCategory) {
+        return existingCategory;
+      }
+
+      const category = await categories.save(
+        categories.create({
+          name: data.name,
+          slug: data.slug,
+          type,
+          parentId,
+          active: true,
+          sortOrder,
+        }),
+      );
+      categoriesBySlug.set(category.slug, category);
+      createdCount += 1;
+      return category;
+    };
+
+    for (const [sortOrder, data] of HAZARD_CATEGORIES.entries()) {
+      await ensureCategory(data, FindingCategoryType.HAZARD, null, sortOrder);
+    }
+
+    for (const [sortOrder, data] of ENVIRONMENTAL_CATEGORIES.entries()) {
+      const parent = await ensureCategory(
+        data,
+        FindingCategoryType.ENVIRONMENTAL,
+        null,
+        sortOrder,
+      );
+
+      for (const [
+        subcategorySortOrder,
+        subcategory,
+      ] of data.subcategories.entries()) {
+        await ensureCategory(
+          subcategory,
+          FindingCategoryType.ENVIRONMENTAL,
+          parent.id,
+          subcategorySortOrder,
+        );
+      }
+    }
+
+    return createdCount;
   }
 }
