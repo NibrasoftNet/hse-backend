@@ -53,12 +53,12 @@ export class UpdateAreaDto {
   longitude?: number | null;
 }
 
-export class CreateProjectPhaseDto {
+export class CreateMasterValueDto {
   @ApiProperty() @IsString() @Length(1, 120) value: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() sortOrder?: number;
 }
 
-export class UpdateProjectPhaseDto {
+export class UpdateMasterValueDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

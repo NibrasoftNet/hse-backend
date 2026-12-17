@@ -15,13 +15,13 @@ import {
 } from './entities/finding-master-value.entity.js';
 import type {
   CreateAreaDto,
-  CreateProjectPhaseDto,
+  CreateMasterValueDto,
   UpdateAreaDto,
-  UpdateProjectPhaseDto,
+  UpdateMasterValueDto,
 } from './dto/master-data-admin.dto.js';
 import { paginate, type Paginated, type PaginateQuery } from 'nestjs-paginate';
 import { areasPaginationConfig } from './config/areas-pagination.config.js';
-import { projectPhasesPaginationConfig } from './config/project-phases-pagination.config.js';
+import { masterValuesPaginationConfig } from './config/master-values-pagination.config.js';
 
 @Injectable()
 export class AdminMasterDataService {
@@ -214,123 +214,120 @@ export class AdminMasterDataService {
     return this.getArea(id);
   }
 
-  listProjectPhases() {
+  listMasterValues(type: FindingMasterValueType) {
     return this.values.find({
-      where: { type: FindingMasterValueType.PROJECT_PHASE },
+      where: { type },
       order: { sortOrder: 'ASC', value: 'ASC' },
     });
   }
-  listProjectPhasesPaginated(
+
+  listMasterValuesPaginated(
+    type: FindingMasterValueType,
     query: PaginateQuery,
   ): Promise<Paginated<FindingMasterValueEntity>> {
     return paginate(query, this.values, {
-      ...projectPhasesPaginationConfig,
-      where: { type: FindingMasterValueType.PROJECT_PHASE },
+      ...masterValuesPaginationConfig,
+      where: { type },
     });
   }
-  async createProjectPhase(
-    dto: CreateProjectPhaseDto,
+
+  async createMasterValue(
+    type: FindingMasterValueType,
+    dto: CreateMasterValueDto,
     actor: string,
     endpoint?: string,
   ) {
     if (!dto.value.trim())
-      throw new BadRequestException('Project Phase name is required.');
-    await this.assertUniquePhase(dto.value);
-    const phase = await this.values.save(
+      throw new BadRequestException('Master data value is required.');
+    await this.assertUniqueMasterValue(type, dto.value);
+    const value = await this.values.save(
       this.values.create({
-        type: FindingMasterValueType.PROJECT_PHASE,
+        type,
         value: dto.value.trim(),
         sortOrder: dto.sortOrder ?? 0,
         active: true,
       }),
     );
-    await this.auditPhase(actor, 'created', phase, endpoint);
-    return phase;
+    await this.auditMasterValue(actor, 'created', value, endpoint);
+    return value;
   }
-  async updateProjectPhase(
+
+  async updateMasterValue(
     id: string,
-    dto: UpdateProjectPhaseDto,
+    type: FindingMasterValueType,
+    dto: UpdateMasterValueDto,
     actor: string,
     endpoint?: string,
   ) {
-    const phase = await this.getPhase(id);
-    const previous = { value: phase.value, sortOrder: phase.sortOrder };
+    const value = await this.getMasterValue(id, type);
+    const previous = { value: value.value, sortOrder: value.sortOrder };
     if (dto.value !== undefined) {
       if (!dto.value.trim())
-        throw new BadRequestException('Project Phase name is required.');
-      await this.assertUniquePhase(dto.value, id);
-      phase.value = dto.value.trim();
+        throw new BadRequestException('Master data value is required.');
+      await this.assertUniqueMasterValue(type, dto.value, id);
+      value.value = dto.value.trim();
     }
-    if (dto.sortOrder !== undefined) phase.sortOrder = dto.sortOrder;
-    await this.values.save(phase);
+    if (dto.sortOrder !== undefined) value.sortOrder = dto.sortOrder;
+    await this.values.save(value);
     await this.audit.record({
       actorUserId: actor,
-      action: 'project_phase.updated',
-      resourceType: 'project_phase',
+      action: `${type}.updated`,
+      resourceType: type,
       resourceId: id,
       endpoint,
       payload: {
         previous,
-        current: { value: phase.value, sortOrder: phase.sortOrder },
+        current: { value: value.value, sortOrder: value.sortOrder },
       },
     });
-    return phase;
+    return value;
   }
-  async deleteProjectPhase(id: string, actor: string, endpoint?: string) {
-    const phase = await this.getPhase(id);
-    if (await this.findings.exists({ where: { projectPhase: phase.value } }))
+
+  async deleteMasterValue(
+    id: string,
+    type: FindingMasterValueType,
+    actor: string,
+    endpoint?: string,
+  ) {
+    const value = await this.getMasterValue(id, type);
+    const inUse = await this.isMasterValueInUse(value);
+    if (inUse)
       throw new BadRequestException(
-        'This phase is used by findings. Deactivate it to preserve historical records.',
+        `This ${this.masterValueLabel(type)} is used by findings. Deactivate it to preserve historical records.`,
       );
-    await this.values.remove(phase);
+    await this.values.remove(value);
     await this.audit.record({
       actorUserId: actor,
-      action: 'project_phase.deleted',
-      resourceType: 'project_phase',
+      action: `${type}.deleted`,
+      resourceType: type,
       resourceId: id,
       endpoint,
-      payload: { value: phase.value },
+      payload: { value: value.value },
     });
     return { id, deleted: true };
   }
-  async setProjectPhaseActive(
+
+  async setMasterValueActive(
     id: string,
+    type: FindingMasterValueType,
     active: boolean,
     actor: string,
     endpoint?: string,
   ) {
-    const phase = await this.getPhase(id);
-    phase.active = active;
-    await this.values.save(phase);
+    const value = await this.getMasterValue(id, type);
+    value.active = active;
+    await this.values.save(value);
     await this.audit.record({
       actorUserId: actor,
-      action: active ? 'project_phase.activated' : 'project_phase.deactivated',
-      resourceType: 'project_phase',
+      action: `${type}.${active ? 'activated' : 'deactivated'}`,
+      resourceType: type,
       resourceId: id,
       endpoint,
-      payload: { value: phase.value },
+      payload: { value: value.value },
     });
-    return phase;
+    return value;
   }
 
-  private async getPhase(id: string) {
-    const phase = await this.values.findOne({
-      where: { id, type: FindingMasterValueType.PROJECT_PHASE },
-    });
-    if (!phase) throw new NotFoundException('Project Phase not found.');
-    return phase;
-  }
-  private async assertUniquePhase(value: string, excludeId?: string) {
-    const phases = await this.listProjectPhases();
-    if (
-      phases.some(
-        (p) =>
-          p.id !== excludeId &&
-          p.value.trim().toLowerCase() === value.trim().toLowerCase(),
-      )
-    )
-      throw new BadRequestException('Project Phase names must be unique.');
-  }
   private async assertUniqueSibling(
     name: string,
     parentId: string | null,
@@ -409,19 +406,72 @@ export class AdminMasterDataService {
       },
     });
   }
-  private auditPhase(
+
+  private async getMasterValue(id: string, type: FindingMasterValueType) {
+    const value = await this.values.findOne({ where: { id, type } });
+    if (!value)
+      throw new NotFoundException(`${this.masterValueLabel(type)} not found.`);
+    return value;
+  }
+
+  private async assertUniqueMasterValue(
+    type: FindingMasterValueType,
+    value: string,
+    excludeId?: string,
+  ) {
+    const values = await this.listMasterValues(type);
+    if (
+      values.some(
+        (existing) =>
+          existing.id !== excludeId &&
+          existing.value.trim().toLowerCase() === value.trim().toLowerCase(),
+      )
+    )
+      throw new BadRequestException(
+        `${this.masterValueLabel(type)} names must be unique.`,
+      );
+  }
+
+  private async isMasterValueInUse(value: FindingMasterValueEntity) {
+    switch (value.type) {
+      case FindingMasterValueType.FINDING_TYPE:
+        return this.findings.exists({ where: { findingType: value.value } });
+      case FindingMasterValueType.CONSEQUENCE:
+        return this.findings.exists({
+          where: {
+            potentialConsequence:
+              value.value as FindingEntity['potentialConsequence'],
+          },
+        });
+      case FindingMasterValueType.PROJECT_PHASE:
+        return this.findings.exists({ where: { projectPhase: value.value } });
+    }
+  }
+
+  private masterValueLabel(type: FindingMasterValueType) {
+    switch (type) {
+      case FindingMasterValueType.FINDING_TYPE:
+        return 'finding type';
+      case FindingMasterValueType.CONSEQUENCE:
+        return 'consequence';
+      case FindingMasterValueType.PROJECT_PHASE:
+        return 'project phase';
+    }
+  }
+
+  private auditMasterValue(
     actor: string,
     action: string,
-    phase: FindingMasterValueEntity,
+    value: FindingMasterValueEntity,
     endpoint?: string,
   ) {
     return this.audit.record({
       actorUserId: actor,
-      action: `project_phase.${action}`,
-      resourceType: 'project_phase',
-      resourceId: phase.id,
+      action: `${value.type}.${action}`,
+      resourceType: value.type,
+      resourceId: value.id,
       endpoint,
-      payload: { value: phase.value },
+      payload: { value: value.value },
     });
   }
 }

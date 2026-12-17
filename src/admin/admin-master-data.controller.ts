@@ -4,31 +4,39 @@ import {
   Delete,
   Get,
   Param,
+  ParseEnumPipe,
   Patch,
   Post,
   Req,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiCreatedResponse,
   ApiOkResponse,
+  ApiParam,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { ApiPaginationQuery, Paginate, type PaginateQuery } from 'nestjs-paginate';
+import {
+  ApiPaginationQuery,
+  Paginate,
+  type PaginateQuery,
+} from 'nestjs-paginate';
 import { OrgRoles, Session } from '@thallesp/nestjs-better-auth';
 import type { Request } from 'express';
 import type { AppSession } from '../access/access-context.service.js';
 import { OrganizationRole } from '../auth/organization/organization.constants.js';
+import { FindingMasterValueType } from './entities/finding-master-value.entity.js';
 import { AreaDto } from '../master-data/dto/area.dto.js';
 import { FindingMasterValueDto } from '../master-data/dto/finding-master-value.dto.js';
 import { AdminMasterDataService } from './admin-master-data.service.js';
 import { areasPaginationConfig } from './config/areas-pagination.config.js';
-import { projectPhasesPaginationConfig } from './config/project-phases-pagination.config.js';
+import { masterValuesPaginationConfig } from './config/master-values-pagination.config.js';
 import {
   CreateAreaDto,
-  CreateProjectPhaseDto,
+  CreateMasterValueDto,
   UpdateAreaDto,
-  UpdateProjectPhaseDto,
+  UpdateMasterValueDto,
 } from './dto/master-data-admin.dto.js';
 
 @ApiTags('Administration - Master Data')
@@ -48,7 +56,9 @@ export class AdminMasterDataController {
   }
   @Get('areas/paginated')
   @ApiPaginationQuery(areasPaginationConfig)
-  @ApiOperation({ summary: 'List Areas, including inactive values, using pagination' })
+  @ApiOperation({
+    summary: 'List Areas, including inactive values, using pagination',
+  })
   listAreasPaginated(@Paginate() query: PaginateQuery) {
     return this.data.listAreasPaginated(query);
   }
@@ -111,68 +121,110 @@ export class AdminMasterDataController {
     return this.data.setAreaActive(id, false, s.user.id, r.originalUrl);
   }
 
-  @Get('project-phases')
-  @ApiOperation({
-    summary: 'List all Project Phases, including inactive values',
-  })
+  @Get('master-values/:type')
+  @ApiParam({ name: 'type', enum: FindingMasterValueType })
+  @ApiOperation({ summary: 'List values for a finding master-data type' })
   @ApiOkResponse({ type: FindingMasterValueDto, isArray: true })
-  listPhases() {
-    return this.data.listProjectPhases();
+  listMasterValues(
+    @Param('type', new ParseEnumPipe(FindingMasterValueType))
+    type: FindingMasterValueType,
+  ) {
+    return this.data.listMasterValues(type);
   }
-  @Get('project-phases/paginated')
-  @ApiPaginationQuery(projectPhasesPaginationConfig)
-  @ApiOperation({ summary: 'List Project Phases, including inactive values, using pagination' })
-  listPhasesPaginated(@Paginate() query: PaginateQuery) {
-    return this.data.listProjectPhasesPaginated(query);
+
+  @Get('master-values/:type/paginated')
+  @ApiParam({ name: 'type', enum: FindingMasterValueType })
+  @ApiPaginationQuery(masterValuesPaginationConfig)
+  @ApiOperation({
+    summary: 'List values for a finding master-data type using pagination',
+  })
+  listMasterValuesPaginated(
+    @Param('type', new ParseEnumPipe(FindingMasterValueType))
+    type: FindingMasterValueType,
+    @Paginate() query: PaginateQuery,
+  ) {
+    return this.data.listMasterValuesPaginated(type, query);
   }
-  @Post('project-phases')
-  @ApiOperation({ summary: 'Create a Project Phase' })
+
+  @Post('master-values/:type')
+  @ApiParam({ name: 'type', enum: FindingMasterValueType })
+  @ApiOperation({ summary: 'Create a finding master-data value' })
+  @ApiCreatedResponse({ type: FindingMasterValueDto })
+  createMasterValue(
+    @Param('type', new ParseEnumPipe(FindingMasterValueType))
+    type: FindingMasterValueType,
+    @Body() dto: CreateMasterValueDto,
+    @Session() s: AppSession,
+    @Req() r: Request,
+  ) {
+    return this.data.createMasterValue(type, dto, s.user.id, r.originalUrl);
+  }
+
+  @Patch('master-values/:type/:id')
+  @ApiParam({ name: 'type', enum: FindingMasterValueType })
+  @ApiOperation({ summary: 'Update a finding master-data value' })
   @ApiOkResponse({ type: FindingMasterValueDto })
-  createPhase(
-    @Body() dto: CreateProjectPhaseDto,
+  updateMasterValue(
+    @Param('type', new ParseEnumPipe(FindingMasterValueType))
+    type: FindingMasterValueType,
+    @Param('id') id: string,
+    @Body() dto: UpdateMasterValueDto,
     @Session() s: AppSession,
     @Req() r: Request,
   ) {
-    return this.data.createProjectPhase(dto, s.user.id, r.originalUrl);
+    return this.data.updateMasterValue(id, type, dto, s.user.id, r.originalUrl);
   }
-  @Patch('project-phases/:id')
-  @ApiOperation({ summary: 'Update a Project Phase' })
+
+  @Delete('master-values/:type/:id')
+  @ApiParam({ name: 'type', enum: FindingMasterValueType })
+  @ApiOperation({ summary: 'Delete an unused finding master-data value' })
+  deleteMasterValue(
+    @Param('type', new ParseEnumPipe(FindingMasterValueType))
+    type: FindingMasterValueType,
+    @Param('id') id: string,
+    @Session() s: AppSession,
+    @Req() r: Request,
+  ) {
+    return this.data.deleteMasterValue(id, type, s.user.id, r.originalUrl);
+  }
+
+  @Post('master-values/:type/:id/activate')
+  @ApiParam({ name: 'type', enum: FindingMasterValueType })
+  @ApiOperation({ summary: 'Activate a finding master-data value' })
   @ApiOkResponse({ type: FindingMasterValueDto })
-  updatePhase(
-    @Param('id') id: string,
-    @Body() dto: UpdateProjectPhaseDto,
-    @Session() s: AppSession,
-    @Req() r: Request,
-  ) {
-    return this.data.updateProjectPhase(id, dto, s.user.id, r.originalUrl);
-  }
-  @Delete('project-phases/:id')
-  @ApiOperation({ summary: 'Delete an unused Project Phase' })
-  deletePhase(
+  activateMasterValue(
+    @Param('type', new ParseEnumPipe(FindingMasterValueType))
+    type: FindingMasterValueType,
     @Param('id') id: string,
     @Session() s: AppSession,
     @Req() r: Request,
   ) {
-    return this.data.deleteProjectPhase(id, s.user.id, r.originalUrl);
+    return this.data.setMasterValueActive(
+      id,
+      type,
+      true,
+      s.user.id,
+      r.originalUrl,
+    );
   }
-  @Post('project-phases/:id/activate')
-  @ApiOperation({ summary: 'Activate a Project Phase' })
+
+  @Post('master-values/:type/:id/deactivate')
+  @ApiParam({ name: 'type', enum: FindingMasterValueType })
+  @ApiOperation({ summary: 'Deactivate a finding master-data value' })
   @ApiOkResponse({ type: FindingMasterValueDto })
-  activatePhase(
+  deactivateMasterValue(
+    @Param('type', new ParseEnumPipe(FindingMasterValueType))
+    type: FindingMasterValueType,
     @Param('id') id: string,
     @Session() s: AppSession,
     @Req() r: Request,
   ) {
-    return this.data.setProjectPhaseActive(id, true, s.user.id, r.originalUrl);
-  }
-  @Post('project-phases/:id/deactivate')
-  @ApiOperation({ summary: 'Deactivate a Project Phase' })
-  @ApiOkResponse({ type: FindingMasterValueDto })
-  deactivatePhase(
-    @Param('id') id: string,
-    @Session() s: AppSession,
-    @Req() r: Request,
-  ) {
-    return this.data.setProjectPhaseActive(id, false, s.user.id, r.originalUrl);
+    return this.data.setMasterValueActive(
+      id,
+      type,
+      false,
+      s.user.id,
+      r.originalUrl,
+    );
   }
 }
